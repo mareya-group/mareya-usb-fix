@@ -100,7 +100,8 @@ namespace MareyaUSBFix.UI
 
         private void Section(string title)
         {
-            var l = new Label { Text = title, AutoSize = false, Width = Math.Max(300, _tiles.ClientSize.Width - 30), Height = 30, Font = Theme.Bold, ForeColor = Theme.Text, BackColor = Color.White, Margin = new Padding(2, 6, 0, 0), TextAlign = ContentAlignment.BottomLeft };
+            bool first = _tiles.Controls.Count == 0;
+            var l = new Label { Text = title, AutoSize = false, Width = Math.Max(300, _tiles.ClientSize.Width - 30), Height = first ? 24 : 34, Font = Theme.Bold, ForeColor = Theme.Text, BackColor = Color.White, Margin = new Padding(2, first ? 0 : 4, 0, 4), TextAlign = ContentAlignment.BottomLeft };
             if (_tiles.Controls.Count > 0) _tiles.SetFlowBreak(_tiles.Controls[_tiles.Controls.Count - 1], true);
             _tiles.Controls.Add(l);
             _tiles.SetFlowBreak(l, true);
@@ -131,7 +132,7 @@ namespace MareyaUSBFix.UI
                  : pc.SystemDiskHealth == "Bon état" ? Theme.Success : pc.SystemDiskHealth == "À surveiller" ? Theme.Warning : (Color?)null);
             foreach (var d in pc.Disks) Tile("Disque", d.Split(new[] { "  (" }, StringSplitOptions.None)[0], d.Contains("  (") ? d.Substring(d.IndexOf("  (") + 3).TrimEnd(')') : "", null, wide);
             var bat = pc.Battery?.Batteries.FirstOrDefault(x => x.DesignCapacity > 0);
-            Tile("Batterie", bat?.HealthPercent != null ? $"{bat.HealthPercent} %" : pc.BatteryText, bat != null ? bat.Verdict + " · détail ›" : "", HealthGauge.ColorFor(bat?.HealthPercent));
+            Tile("Batterie", bat?.HealthPercent != null ? $"{bat.HealthPercent} %" : pc.BatteryText, bat != null ? "voir le détail ›" : "", HealthGauge.ColorFor(bat?.HealthPercent));
             if (bat != null && _tiles.Controls[_tiles.Controls.Count - 1] is StatTile bt)
             {
                 bt.Cursor = Cursors.Hand;
@@ -140,9 +141,7 @@ namespace MareyaUSBFix.UI
             foreach (var g in pc.Gpus) Tile("Carte graphique", g, "", null, wide);
             Tile("Écran", pc.Resolution, "résolution actuelle");
             {
-                string win = pc.Windows ?? "", ver = "";
-                int k = win.IndexOf(" (version ", StringComparison.Ordinal);
-                if (k > 0) { ver = win.Substring(k + 2).TrimEnd(')'); win = win.Substring(0, k); }
+                string win = pc.WindowsName ?? pc.Windows ?? "", ver = pc.WindowsBuild != null ? "build " + pc.WindowsBuild : "";
                 string act = pc.Activated == true ? "activé" : pc.Activated == false ? "NON activé" : "";
                 Tile("Windows", win, string.Join(" · ", new[] { ver, act }.Where(x => x.Length > 0)),
                      pc.Activated == false ? Theme.Danger : (Color?)null, wide);
@@ -159,6 +158,7 @@ namespace MareyaUSBFix.UI
                 else Tile(name, "Non testé", "", Theme.Muted);
             }
             _tiles.ResumeLayout();
+            _tiles.AutoScrollPosition = Point.Empty;
 
             var lockC = _checks.FirstOrDefault(c => c.Name == "Verrou entreprise" && c.State == CheckState.Bad);
             var bios = _checks.FirstOrDefault(c => c.Name == "Mot de passe BIOS" && c.State == CheckState.Bad);
@@ -193,7 +193,7 @@ namespace MareyaUSBFix.UI
                .Row("Batterie", pc.BatteryText);
             foreach (var g in pc.Gpus) rep.Row("Carte graphique", g);
             rep.Row("Écran", pc.Resolution)
-               .Row("Windows", pc.Windows == null ? null : pc.Windows + (pc.Activated == true ? " — activé" : pc.Activated == false ? " — non activé" : ""))
+               .Row("Windows", (pc.WindowsName ?? pc.Windows) == null ? null : (pc.WindowsName ?? pc.Windows) + (pc.Activated == true ? " — activé" : pc.Activated == false ? " — non activé" : ""))
                .Row("N° de série", pc.SerialNumber);
             AddDefaultNotes(rep, pc);
             return rep;
@@ -235,7 +235,7 @@ namespace MareyaUSBFix.UI
                 Cpu = "Intel Core i5-8350U (1,70 GHz)", Cores = 4, Threads = 8,
                 RamBytes = 16L * 1073741824, RamModules = 2, RamSlots = 2, RamType = "DDR4", RamSpeed = 2400,
                 SystemDiskPercent = 96, SystemDiskHealth = "96 % (bon état)", Resolution = "1920 × 1080",
-                Windows = "Windows 11 Professionnel 64 bits (version 22631)", Activated = true
+                Windows = "Windows 11 Professionnel 24H2 (64 bits) — build 26100.2605", WindowsName = "Windows 11 Professionnel 24H2", WindowsBuild = "26100.2605", Activated = true
             };
             pc.Disks.Add("SSD NVMe 256 Go  (SAMSUNG MZVLB256HAHQ)");
             pc.Gpus.Add("Intel UHD Graphics 620");

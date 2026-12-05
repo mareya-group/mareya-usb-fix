@@ -25,6 +25,10 @@ namespace MareyaUSBFix.Core
         public List<string> Gpus { get; } = new List<string>();
         public string Resolution { get; set; }
         public string Windows { get; set; }
+        /// <summary>« Windows 11 Professionnel 24H2 »</summary>
+        public string WindowsName { get; set; }
+        /// <summary>« 26100.2605 »</summary>
+        public string WindowsBuild { get; set; }
         public bool? Activated { get; set; }
         public BatteryReport Battery { get; set; }
         public List<string> Errors { get; } = new List<string>();
@@ -125,13 +129,24 @@ namespace MareyaUSBFix.Core
             });
             Try("Windows", () =>
             {
+                // Version commerciale (22H2, 24H2, 25H2…) et numéro de build exact, dans le registre
+                string display = null; int ubr = 0;
+                using (var hklm = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Registry64))
+                using (var k = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                {
+                    display = (k?.GetValue("DisplayVersion") as string) ?? (k?.GetValue("ReleaseId") as string);
+                    if (k?.GetValue("UBR") is int u) ubr = u;
+                }
                 foreach (var o in Query("SELECT Caption, OSArchitecture, BuildNumber FROM Win32_OperatingSystem"))
                 {
                     string cap = (S(o, "Caption") ?? "").Replace("Microsoft ", "").Trim();
                     int.TryParse(S(o, "BuildNumber"), out int build);
-                    // Windows 11 se déclare parfois « Windows 10 » : le numéro de version fait foi
+                    // Windows 11 se déclare parfois « Windows 10 » : le numéro de build fait foi
                     if (build >= 22000 && cap.StartsWith("Windows 10")) cap = "Windows 11" + cap.Substring(10);
-                    pc.Windows = $"{cap} {S(o, "OSArchitecture")}".Trim() + (build > 0 ? $" (version {build})" : "");
+                    string arch = (S(o, "OSArchitecture") ?? "").Replace("-bit", " bits").Replace("64 bits", "64 bits").Trim();
+                    pc.WindowsName = (cap + (string.IsNullOrWhiteSpace(display) ? "" : " " + display)).Trim();
+                    pc.WindowsBuild = build > 0 ? (ubr > 0 ? $"{build}.{ubr}" : build.ToString()) : null;
+                    pc.Windows = pc.WindowsName + (arch.Length > 0 ? $" ({arch})" : "") + (pc.WindowsBuild != null ? $" — build {pc.WindowsBuild}" : "");
                 }
             });
             Try("Activation", () =>
