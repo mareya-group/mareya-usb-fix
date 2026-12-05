@@ -100,7 +100,17 @@ Le disque où Windows est installé (en général `C:`) n'est jamais traité com
 modèle et numéro de série. Les clés USB et beaucoup de boîtiers externes ne transmettent pas ces
 informations : le logiciel l'indique (« État inconnu ») au lieu d'inventer un résultat.
 
-**Test d'authenticité (complet)** : détecte les **fausses clés et faux disques** (par exemple une
+**Test rapide (≈ 5 min)** : le premier réflexe face à une clé ou un disque douteux. Le logiciel
+place des **blocs témoins** de 1 Mo répartis du début à la fin de l'espace libre (un tous les 1 Go
+pour 1 To), puis les relit. Une fausse capacité les perd ou les écrase les uns sur les autres :
+verdict en quelques minutes, même pour 1 To. Fonctionne sur les disques en **NTFS** ; une clé en
+FAT32 doit être formatée en NTFS (si elle est vide) ou passée au test complet. Un résultat
+« AUTHENTIQUE » est très fiable ; pour une preuve octet par octet, faites le test complet.
+
+Si la santé affiche un **numéro de série illisible** ou un **modèle de boîtier USB** (JMicron,
+ASMedia, Realtek…), le logiciel le signale : ce sont des indices fréquents de faux disques.
+
+**Test complet** : détecte les **fausses clés et faux disques** (par exemple une
 « 1 To » qui n'a que 32 Go). Le logiciel remplit l'**espace libre** de données de test, les relit
 sans passer par la mémoire de Windows, et vérifie chaque octet. Vos fichiers ne sont pas touchés et
 les fichiers de test sont supprimés à la fin, même si vous arrêtez le test. Pour vérifier toute la
@@ -130,7 +140,7 @@ MareyaUSBFix.exe /scan E:\ [/system] [/repair] [/vaccinate] [/log rapport.txt]
 | `/vaccinate` | vaccine le lecteur |
 | `/log fichier` | enregistre le rapport |
 | `/health E:\` | état de santé du disque |
-| `/captest E:\ [/speed]` | test d'authenticité (0 = authentique, 1 = données perdues) |
+| `/captest E:\ [/speed \| /quick]` | test d'authenticité (0 = authentique, 1 = données perdues) |
 | `/restore E:\` | remet en place tout le contenu de la quarantaine |
 
 Code de retour : nombre d'éléments du virus restants (`0` = propre, `-1` = erreur).

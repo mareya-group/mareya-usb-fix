@@ -93,14 +93,14 @@ namespace MareyaUSBFix
                 return 0;
             }
 
-            // MareyaUSBFix.exe /captest E:\ [/speed] [/limit Mo] : test d'authenticité (0 = authentique, 1 = erreurs)
+            // MareyaUSBFix.exe /captest E:\ [/speed | /quick] [/limit Mo] : test d'authenticité (0 = authentique, 1 = erreurs)
             string capRoot = Arg("/captest");
             if (capRoot != null)
             {
                 try
                 {
                     long.TryParse(Arg("/limit"), out long limitMb);
-                    var r = CapacityTest.Run(capRoot, Flag("/speed") ? CapacityTestMode.Speed : CapacityTestMode.Full,
+                    var r = CapacityTest.Run(capRoot, Flag("/speed") ? CapacityTestMode.Speed : Flag("/quick") ? CapacityTestMode.Quick : CapacityTestMode.Full,
                         null, System.Threading.CancellationToken.None, Log, limitMb << 20);
                     return r.Authentic ? 0 : 1;
                 }

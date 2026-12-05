@@ -21,6 +21,8 @@ namespace MareyaUSBFix.Core
         public List<string> Reasons { get; } = new List<string>();
         public List<KeyValuePair<string, string>> Details { get; } = new List<KeyValuePair<string, string>>();
         public bool HasSmartData { get; set; }
+        /// <summary>Indices de faux disque (numéro de série illisible, modèle du boîtier USB au lieu du disque).</summary>
+        public bool Suspicious { get; set; }
         public HealthInputs Inputs { get; } = new HealthInputs();
         /// <summary>Santé estimée en % (null = le disque ne transmet pas assez d'informations).</summary>
         public int? Percent { get; set; }
@@ -85,7 +87,9 @@ namespace MareyaUSBFix.Core
             Safe(() => ReadSmart(pnp, report), "SMART", log);
 
             report.Add("Modèle", report.Model ?? "?");
-            if (!string.IsNullOrEmpty(report.Serial)) report.Add("Numéro de série", report.Serial);
+            bool serialBad = !string.IsNullOrEmpty(report.Serial) && !SerialLooksValid(report.Serial);
+            if (serialBad) report.Add("Numéro de série", "Illisible (suspect)");
+            else if (!string.IsNullOrEmpty(report.Serial)) report.Add("Numéro de série", report.Serial);
             if (!string.IsNullOrEmpty(report.Firmware)) report.Add("Firmware", report.Firmware);
             report.Add("Capacité annoncée", FormatBytes(report.SizeBytes));
             report.Add("Connexion", report.Bus ?? "?");
@@ -97,6 +101,18 @@ namespace MareyaUSBFix.Core
             report.PercentBreakdown = breakdown;
             if (report.Percent < 25 && report.Verdict != HealthVerdict.Critical) report.Verdict = HealthVerdict.Critical;
             else if (report.Percent < 50 && (report.Verdict == HealthVerdict.Good || report.Verdict == HealthVerdict.Unknown)) report.Verdict = HealthVerdict.Warning;
+
+            // Indices de faux disque : ils ne prouvent rien seuls, mais imposent le test d'authenticité.
+            bool bridge = IsGenericBridge(report.Model);
+            if (bridge)
+                report.Reasons.Add("Le modèle affiché est celui du boîtier USB, pas du disque : Windows ne voit pas sa vraie santé.");
+            if (serialBad)
+                report.Reasons.Add("Numéro de série illisible : fréquent sur les faux disques et fausses clés.");
+            if (bridge || serialBad)
+            {
+                report.Suspicious = true;
+                report.Reasons.Add("Lancez le « Test rapide » d'authenticité (quelques minutes) pour vérifier la capacité réelle.");
+            }
 
             if (!report.HasSmartData && report.Verdict == HealthVerdict.Unknown)
                 report.Reasons.Add("Aucune donnée de santé transmise (fréquent pour les clés USB et boîtiers externes). " +
@@ -141,7 +157,38 @@ namespace MareyaUSBFix.Core
                 }
             }
             catch { /* type inconnu : on garde la description de Windows */ }
+            // Repli : l'interface du disque physique suffit à reconnaître l'USB
+            try
+            {
+                var d = FindPhysicalDisk(driveRoot.Substring(0, 2));
+                if (d != null && string.Equals(d["InterfaceType"] as string, "USB", StringComparison.OrdinalIgnoreCase))
+                    return removableByWindows ? "Clé USB" : "Disque externe USB";
+            }
+            catch { }
             return null;
+        }
+
+        /// <summary>Un vrai numéro de série : au moins 4 caractères, lettres, chiffres et séparateurs simples.</summary>
+        internal static bool SerialLooksValid(string serial)
+        {
+            string s = (serial ?? "").Trim();
+            if (s.Length < 4) return false;
+            int alnum = 0;
+            foreach (char c in s)
+            {
+                if (c < 0x20 || c > 0x7E) return false;            // caractères de contrôle ou exotiques
+                if (char.IsLetterOrDigit(c)) alnum++;
+                else if (c != '-' && c != '_' && c != '.' && c != ' ' && c != '/') return false;
+            }
+            return alnum >= 4 && s.Distinct().Count() > 1;          // pas « 0000000000 »
+        }
+
+        /// <summary>Modèle qui désigne la puce du boîtier USB (JMicron, ASMedia, Realtek…) au lieu du disque.</summary>
+        internal static bool IsGenericBridge(string model)
+        {
+            string m = (model ?? "").ToUpperInvariant();
+            string[] marks = { "JMICRON", "ASMEDIA", "ASMT", "REALTEK", "RTL9210", "VLI ", "INITIO", "SCSI DISK", "USB DEVICE", "MASS STORAGE", "GENERIC", "USB3.0 DISK", "USB 3.0 DISK" };
+            return marks.Any(x => m.Contains(x));
         }
 
         private static ManagementObject FindPhysicalDisk(string letter)

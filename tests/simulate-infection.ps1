@@ -315,6 +315,30 @@ $p = Start-Process $Exe -ArgumentList "/captest", "V:\", "/speed", "/log", "`"$c
 Check ($p.ExitCode -eq 0) "test de vitesse rapide sans erreur (code $($p.ExitCode))"
 $p = Start-Process $Exe -ArgumentList "/captest", "C:\", "/limit", "1", "/log", "`"$capLog`"" -Wait -PassThru
 Check ($p.ExitCode -eq -1) "test d'authenticité refusé sur le disque de Windows"
+
+Write-Host "== Diagnostic : test RAPIDE d'authenticité (blocs témoins)"
+$quickLog = Join-Path $backing "..\quicktest.log"
+$p = Start-Process $Exe -ArgumentList "/captest", "V:\", "/quick", "/log", "`"$quickLog`"" -Wait -PassThru
+Get-Content $quickLog | ForEach-Object { Write-Host "    $_" }
+Check ($p.ExitCode -eq 0) "test rapide : disque authentique reconnu (NTFS, code $($p.ExitCode))"
+Check (Select-String -Path $quickLog -Pattern 'AUTHENTIQUE \(test rapide\)' -Quiet) "test rapide : verdict « AUTHENTIQUE (test rapide) »"
+Check (Select-String -Path $quickLog -Pattern 'blocs témoins' -Quiet) "test rapide : blocs témoins répartis"
+Check (-not (Test-Path "V:\Mareya Test Capacite")) "test rapide : fichier de test supprimé"
+Check ((Get-FileHash "V:\mon-document.txt").Hash -eq $hash) "test rapide : fichier personnel intact"
+foreach ($fs in @("exfat", "fat32")) {
+@"
+select vdisk file="$vhd"
+select partition 1
+format fs=$fs quick label=TESTCAP
+"@ | Set-Content -Encoding ascii $dp
+    diskpart /s $dp | Out-Null
+    Start-Sleep -Seconds 2
+    $p = Start-Process $Exe -ArgumentList "/captest", "V:\", "/quick", "/log", "`"$quickLog`"" -Wait -PassThru
+    Get-Content $quickLog | ForEach-Object { Write-Host "    [$fs] $_" }
+    Write-Host "    [$fs] code de sortie : $($p.ExitCode)"
+    Check ($p.ExitCode -eq 0 -or (Select-String -Path $quickLog -Pattern 'NTFS' -Quiet)) "test rapide en $fs : réussi, ou message clair (formater en NTFS / test complet)"
+    Check (-not (Test-Path "V:\Mareya Test Capacite")) "test rapide en $fs : rien laissé sur le disque"
+}
 @"
 select vdisk file="$vhd"
 detach vdisk

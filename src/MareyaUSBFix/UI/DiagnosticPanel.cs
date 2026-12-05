@@ -14,7 +14,8 @@ namespace MareyaUSBFix.UI
     {
         private readonly ModernButton _health = new ModernButton("Vérifier la santé", ButtonKind.Primary, Theme.Icons.Health);
         private readonly ModernButton _speed = new ModernButton("Test de vitesse", ButtonKind.Secondary, Theme.Icons.Speed);
-        private readonly ModernButton _full = new ModernButton("Test d'authenticité", ButtonKind.Primary, Theme.Icons.Shield);
+        private readonly ModernButton _quick = new ModernButton("Test rapide (≈ 5 min)", ButtonKind.Primary, Theme.Icons.Shield);
+        private readonly ModernButton _full = new ModernButton("Test complet", ButtonKind.Secondary, Theme.Icons.Shield);
         private readonly ModernButton _stop = new ModernButton("Arrêter", ButtonKind.Secondary, Theme.Icons.Stop);
         private readonly Banner _banner = new Banner { Dock = DockStyle.Fill, Margin = new Padding(0) };
         private readonly SlimProgress _progress = new SlimProgress { Dock = DockStyle.Top, Visible = false };
@@ -42,7 +43,7 @@ namespace MareyaUSBFix.UI
 
             var actions = new Card { Dock = DockStyle.Fill, Padding = new Padding(16, 14, 16, 14), Margin = new Padding(0, 0, 0, 14) };
             var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = true, BackColor = Color.White };
-            flow.Controls.AddRange(new Control[] { _health, _speed, _full, _stop });
+            flow.Controls.AddRange(new Control[] { _health, _quick, _full, _speed, _stop });
             actions.Controls.Add(flow);
 
             var details = new Card { Dock = DockStyle.Fill, Title = "Détails", Padding = new Padding(16, 46, 16, 14), Margin = new Padding(0) };
@@ -76,6 +77,7 @@ namespace MareyaUSBFix.UI
 
             _health.Click += async (s, e) => await CheckHealthAsync();
             _speed.Click += async (s, e) => await CapacityAsync(CapacityTestMode.Speed);
+            _quick.Click += async (s, e) => await CapacityAsync(CapacityTestMode.Quick);
             _full.Click += async (s, e) => await CapacityAsync(CapacityTestMode.Full);
             _stop.Click += (s, e) => _cts?.Cancel();
             _toggleLog.Click += (s, e) => { _logPanel.Visible = !_logPanel.Visible; _toggleLog.Text = _logPanel.Visible ? "Masquer le journal" : "Journal détaillé"; };
@@ -98,13 +100,13 @@ namespace MareyaUSBFix.UI
             _reasons.Text = "";
             _gaugePanel.Visible = false;
             _progress.Visible = false;
-            _status.Text = "« Vérifier la santé » est instantané et ne modifie rien. Le test d'authenticité détecte les fausses clés et faux disques.";
+            _status.Text = "« Vérifier la santé » est instantané et ne modifie rien. Le test rapide détecte en quelques minutes les fausses clés et faux disques.";
             if (_drive == null)
                 _banner.Set(BannerKind.Info, "Choisissez un disque ci-dessus.", "");
             else
                 _banner.Set(BannerKind.Info, $"Disque {_drive.Letter} « {_drive.Name} » sélectionné.",
                     _drive.IsSystem ? "Disque de Windows : la santé peut être vérifiée ; les tests d'écriture ne sont pas proposés."
-                                    : "Lancez un diagnostic : santé (instantané), vitesse (quelques secondes) ou authenticité (complet).");
+                                    : "Lancez un diagnostic : santé (instantané), test rapide d'authenticité (quelques minutes) ou test complet (plusieurs heures).");
         }
 
         private async Task CheckHealthAsync()
@@ -164,6 +166,11 @@ namespace MareyaUSBFix.UI
             ScrollToTop();
             _reasons.ForeColor = report.Verdict == HealthVerdict.Critical ? Theme.Danger : report.Verdict == HealthVerdict.Unknown ? Theme.Muted : Theme.Warning;
 
+            if (report.Suspicious && (report.Verdict == HealthVerdict.Good || report.Verdict == HealthVerdict.Unknown))
+            {
+                _banner.Set(BannerKind.Warning, "Santé non vérifiable : authenticité à contrôler", "Ce disque présente des signes de faux disque. Lancez le « Test rapide ».");
+                return;
+            }
             switch (report.Verdict)
             {
                 case HealthVerdict.Good: _banner.Set(BannerKind.Success, "Santé : bon état" + (report.Percent.HasValue ? $" ({report.Percent} %)" : ""), "Aucun signe de panne n'a été détecté."); break;
@@ -177,6 +184,17 @@ namespace MareyaUSBFix.UI
         {
             var d = _drive;
             if (d == null || d.IsSystem || Busy) return;
+            if (mode == CapacityTestMode.Quick)
+            {
+                long free = new DriveInfo(d.Root).AvailableFreeSpace;
+                if (MessageBox.Show(this,
+                        $"Le test rapide écrit des blocs témoins de 1 Mo répartis sur les {free / 1e9:0.#} Go d'espace libre de {d.Letter}, puis les relit.\n\n" +
+                        "• Vos fichiers ne sont pas touchés ; le fichier de test est supprimé à la fin, même si vous l'arrêtez.\n" +
+                        "• Durée : quelques minutes, même pour 1 To.\n" +
+                        "• Sur une clé FAT32, il faut d'abord la formater en NTFS (si elle est vide) ou faire le test complet.\n\nLancer le test ?",
+                        "Test rapide d'authenticité", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes)
+                    return;
+            }
             if (mode == CapacityTestMode.Full)
             {
                 long free = new DriveInfo(d.Root).AvailableFreeSpace;
@@ -195,7 +213,7 @@ namespace MareyaUSBFix.UI
             _reasons.Text = "";
             _progress.Visible = true;
             _progress.Value = 0;
-            _banner.Set(BannerKind.Info, mode == CapacityTestMode.Full ? "Test d'authenticité en cours…" : "Test de vitesse en cours…",
+            _banner.Set(BannerKind.Info, mode == CapacityTestMode.Full ? "Test complet en cours…" : mode == CapacityTestMode.Quick ? "Test rapide en cours…" : "Test de vitesse en cours…",
                 "Vous pouvez l'arrêter à tout moment : les fichiers de test seront supprimés.");
             var progress = new Progress<CapacityProgress>(p =>
             {
@@ -234,8 +252,16 @@ namespace MareyaUSBFix.UI
                 t.Set(value, hint, c);
                 _tiles.Controls.Add(t);
             }
-            Tile("Données vérifiées", $"{r.BytesVerified / 1e9:0.00} Go", $"sur {r.BytesWritten / 1e9:0.00} Go écrits");
-            Tile("Données corrompues", $"{r.BytesBad / 1e6:0} Mo", r.BytesBad > 0 ? "mémoire non fiable" : "aucune erreur", r.BytesBad > 0 ? Theme.Danger : Theme.Success);
+            if (mode == CapacityTestMode.Quick)
+            {
+                Tile("Zones témoins", $"{r.Samples}", $"réparties sur {r.SpanTested / 1e9:0.0} Go");
+                Tile("Zones perdues", $"{r.BadSamples}", r.BadSamples > 0 ? "capacité fausse ou mémoire défaillante" : "aucune", r.BadSamples > 0 ? Theme.Danger : Theme.Success);
+            }
+            else
+            {
+                Tile("Données vérifiées", $"{r.BytesVerified / 1e9:0.00} Go", $"sur {r.BytesWritten / 1e9:0.00} Go écrits");
+                Tile("Données corrompues", $"{r.BytesBad / 1e6:0} Mo", r.BytesBad > 0 ? "mémoire non fiable" : "aucune erreur", r.BytesBad > 0 ? Theme.Danger : Theme.Success);
+            }
             Tile("Écriture réelle", $"{r.WriteMBps:0.0} Mo/s", SpeedHint(r.WriteMBps));
             Tile("Lecture réelle", $"{r.ReadMBps:0.0} Mo/s", SpeedHint(r.ReadMBps));
             _reasons.ForeColor = r.BytesBad > 0 ? Theme.Danger : Theme.Muted;
@@ -247,6 +273,7 @@ namespace MareyaUSBFix.UI
             if (r.Cancelled) _banner.Set(BannerKind.Warning, "Test arrêté", "Résultat partiel ci-dessous. Les fichiers de test ont été supprimés.");
             else if (r.BytesBad > 0) _banner.Set(BannerKind.Danger, "FAUX OU DÉFECTUEUX : des données sont perdues", "N'y stockez rien d'important. Détails ci-dessous.");
             else if (mode == CapacityTestMode.Full) _banner.Set(BannerKind.Success, "AUTHENTIQUE : toute la mémoire testée est fiable", "Chaque octet écrit a été relu sans erreur.");
+            else if (mode == CapacityTestMode.Quick) _banner.Set(BannerKind.Success, "AUTHENTIQUE selon le test rapide", $"Les {r.Samples} zones témoins, du début à la fin de l'espace libre, ont été relues sans erreur.");
             else _banner.Set(BannerKind.Success, "Aucune erreur sur l'échantillon testé", $"Écriture {r.WriteMBps:0.0} Mo/s · lecture {r.ReadMBps:0.0} Mo/s. Lancez le test d'authenticité pour prouver la capacité.");
         }
 
@@ -275,6 +302,7 @@ namespace MareyaUSBFix.UI
             _health.Enabled = has && !Busy;
             _speed.Enabled = writable && !Busy;
             _full.Enabled = writable && !Busy;
+            _quick.Enabled = writable && !Busy;
             _stop.Enabled = Busy && _cts != null;
         }
 

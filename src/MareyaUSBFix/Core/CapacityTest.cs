@@ -13,7 +13,12 @@ namespace MareyaUSBFix.Core
         /// <summary>Remplit tout l'espace libre puis relit tout : prouve la capacité réelle.</summary>
         Full,
         /// <summary>Écrit et relit 256 Mo : vitesse réelle et contrôle d'intégrité rapide.</summary>
-        Speed
+        Speed,
+        /// <summary>
+        /// Test rapide d'authenticité : des blocs témoins répartis sur TOUT l'espace libre (sans le remplir),
+        /// puis relus. Une fausse capacité les perd ou les écrase les uns sur les autres : verdict en quelques minutes.
+        /// </summary>
+        Quick
     }
 
     public sealed class CapacityProgress
@@ -34,14 +39,23 @@ namespace MareyaUSBFix.Core
         public long FirstBadOffset { get; set; } = -1;
         public long UsedBeforeTest { get; set; }
         public long DriveSize { get; set; }
+        public int Samples { get; set; }
+        public int BadSamples { get; set; }
         public double WriteMBps { get; set; }
         public double ReadMBps { get; set; }
         public bool Cancelled { get; set; }
+        public long SpanTested { get; set; }
         public bool Authentic => !Cancelled && BytesBad == 0 && BytesVerified > 0;
 
         public string Summary()
         {
             string speeds = $"Vitesse réelle : écriture {WriteMBps:0.0} Mo/s, lecture {ReadMBps:0.0} Mo/s.";
+            if (Mode == CapacityTestMode.Quick && !Cancelled)
+                return BadSamples > 0
+                    ? $"FAUX OU DÉFECTUEUX : {BadSamples} zones témoins sur {Samples} ont perdu leurs données. La capacité annoncée ({Gb(DriveSize)}) n'est pas réelle " +
+                      $"ou la mémoire est défaillante. N'y stockez rien d'important. {speeds}"
+                    : $"AUTHENTIQUE (test rapide) : les {Samples} zones témoins réparties sur {Gb(BytesWritten > 0 ? SpanTested : 0)} d'espace libre ont été relues sans erreur. " +
+                      $"Pour une preuve octet par octet, lancez le test complet. {speeds}";
             if (Cancelled)
                 return $"Test arrêté : {Gb(BytesVerified)} vérifiés, {Gb(BytesBad)} corrompus jusque-là. {speeds}";
             if (BytesBad > 0)
@@ -86,6 +100,11 @@ namespace MareyaUSBFix.Core
             string folder = Path.Combine(root, TestFolderName);
             DeleteFolder(folder); // restes d'un test interrompu
             Directory.CreateDirectory(folder);
+            if (mode == CapacityTestMode.Quick)
+            {
+                try { return RunQuick(drive, folder, progress, token, log); }
+                finally { DeleteFolder(folder); log("Fichier de test supprimé."); }
+            }
 
             long free = drive.AvailableFreeSpace - Margin;
             long target = mode == CapacityTestMode.Speed ? Math.Min(SpeedTestSize, free) : free;
@@ -183,6 +202,160 @@ namespace MareyaUSBFix.Core
                 log("Fichiers de test supprimés.");
             }
         }
+
+        // ---------- Test rapide (blocs témoins) ----------
+
+        private const int MaxQuickSamples = 1024;
+
+        /// <summary>
+        /// Réserve tout l'espace libre dans UN fichier sans l'écrire (SetFileValidData), puis écrit un bloc
+        /// témoin de 1 Mio tous les « pas » (puissance de 2 : 1 Gio pour 1 To). Deux défauts de faux disques :
+        /// • écritures perdues au-delà de la vraie capacité → les blocs hauts reviennent faux ;
+        /// • adresses « repliées » (capacité réelle R, l'adresse X écrit en X mod R) → comme les blocs sont
+        ///   espacés d'une puissance de 2, plusieurs tombent au même endroit et s'écrasent : les blocs bas reviennent faux.
+        /// Tous les blocs sont écrits avant d'être relus, sans cache Windows.
+        /// </summary>
+        private static CapacityTestResult RunQuick(DriveInfo drive, string folder, IProgress<CapacityProgress> progress,
+            CancellationToken token, Action<string> log)
+        {
+            long size = (drive.AvailableFreeSpace - Margin) / Block * Block;
+            if (size < 64L * Block) throw new IOException("Pas assez d'espace libre pour le test rapide : utilisez le test complet.");
+
+            long step = Block;
+            while (size / step > MaxQuickSamples) step <<= 1;
+            int count = (int)(size / step);
+            var offsets = new long[count];
+            for (int i = 0; i < count; i++) offsets[i] = i * step;
+            offsets[count - 1] = Math.Max(offsets[count - 1], size - Block); // tout au bout de l'espace libre
+
+            var result = new CapacityTestResult
+            {
+                Mode = CapacityTestMode.Quick,
+                DriveSize = drive.TotalSize,
+                UsedBeforeTest = drive.TotalSize - drive.TotalFreeSpace,
+                Samples = count,
+                SpanTested = size
+            };
+            string path = Path.Combine(folder, "temoins.bin");
+            ulong seed = (ulong)DateTime.UtcNow.Ticks;
+            IntPtr buffer = VirtualAlloc(IntPtr.Zero, (UIntPtr)Block, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+            if (buffer == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+            var words = new long[Block / 8];
+            var expected = new long[Block / 8];
+            try
+            {
+                if (!EnablePrivilege("SeManageVolumePrivilege"))
+                    log("Privilège de gestion du volume non obtenu : lancez le logiciel en administrateur.");
+                log($"Test rapide : {count} blocs témoins de 1 Mo, un tous les {step / (double)(1L << 20):0} Mo, sur {size / 1e9:0.00} Go d'espace libre ({drive.DriveFormat}).");
+
+                // ---- Réservation + écriture des témoins ----
+                var sw = Stopwatch.StartNew();
+                using (var h = Open(path, write: true))
+                {
+                    if (!SetFilePointerEx(h, size, out _, 0) || !SetEndOfFile(h))
+                    {
+                        int err = Marshal.GetLastWin32Error();
+                        if (err == 112 || err == 39 || err == 223)
+                            throw new IOException("Ce lecteur ne permet pas de réserver tout l'espace d'un coup (format " + drive.DriveFormat +
+                                                  ", FAT32 limite les fichiers à 4 Go). Formatez-le en NTFS s'il est vide, ou lancez le test complet.");
+                        throw new Win32Exception(err);
+                    }
+                    if (!SetFileValidData(h, size))
+                        throw new IOException("Le test rapide n'est pas possible sur ce lecteur (format " + drive.DriveFormat + "). " +
+                                              "S'il est vide, formatez-le en NTFS puis relancez ; sinon, lancez le test complet.");
+                    for (int i = 0; i < count && !token.IsCancellationRequested; i++)
+                    {
+                        Fill(words, seed, offsets[i]);
+                        Marshal.Copy(words, 0, buffer, words.Length);
+                        if (!SetFilePointerEx(h, offsets[i], out _, 0) || !WriteFile(h, buffer, Block, out uint n, IntPtr.Zero) || n != Block)
+                        {
+                            // Une écriture refusée est déjà un signe de défaut : on la compte comme témoin perdu.
+                            log($"Écriture refusée à {offsets[i] / 1e9:0.00} Go (erreur {Marshal.GetLastWin32Error()}).");
+                        }
+                        result.BytesWritten += Block;
+                        if ((i & 15) == 15)
+                            progress?.Report(new CapacityProgress { Phase = "Écriture des témoins", Done = (long)(i + 1) * Block, Total = (long)count * Block, MBps = result.BytesWritten / 1e6 / Math.Max(sw.Elapsed.TotalSeconds, 0.001) });
+                    }
+                }
+                result.WriteMBps = result.BytesWritten / 1e6 / Math.Max(sw.Elapsed.TotalSeconds, 0.001);
+
+                // ---- Relecture ----
+                sw.Restart();
+                using (var h = Open(path, write: false))
+                {
+                    for (int i = 0; i < count && !token.IsCancellationRequested; i++)
+                    {
+                        bool ok = SetFilePointerEx(h, offsets[i], out _, 0) && ReadFile(h, buffer, Block, out uint n, IntPtr.Zero) && n == Block;
+                        if (ok)
+                        {
+                            Marshal.Copy(buffer, words, 0, words.Length);
+                            Fill(expected, seed, offsets[i]);
+                            ok = Same(words, expected);
+                        }
+                        if (!ok)
+                        {
+                            result.BadSamples++;
+                            result.BytesBad += Block;
+                            if (result.FirstBadOffset < 0) result.FirstBadOffset = offsets[i];
+                            if (result.BadSamples <= 5) log($"Témoin perdu à {offsets[i] / 1e9:0.00} Go.");
+                        }
+                        result.BytesVerified += Block;
+                        if ((i & 15) == 15)
+                            progress?.Report(new CapacityProgress { Phase = "Relecture des témoins", Done = (long)(i + 1) * Block, Total = (long)count * Block, MBps = result.BytesVerified / 1e6 / Math.Max(sw.Elapsed.TotalSeconds, 0.001), BadBytes = result.BytesBad });
+                    }
+                }
+                result.ReadMBps = result.BytesVerified / 1e6 / Math.Max(sw.Elapsed.TotalSeconds, 0.001);
+                result.Cancelled = token.IsCancellationRequested;
+                log(result.Summary());
+                return result;
+            }
+            finally
+            {
+                VirtualFree(buffer, UIntPtr.Zero, MEM_RELEASE);
+            }
+        }
+
+        private static bool EnablePrivilege(string name)
+        {
+            if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out IntPtr token)) return false;
+            try
+            {
+                if (!LookupPrivilegeValue(null, name, out long luid)) return false;
+                var tp = new TOKEN_PRIVILEGES { Count = 1, Luid = luid, Attributes = SE_PRIVILEGE_ENABLED };
+                if (!AdjustTokenPrivileges(token, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero)) return false;
+                return Marshal.GetLastWin32Error() == 0; // ERROR_NOT_ALL_ASSIGNED = 1300
+            }
+            finally { CloseHandle(token); }
+        }
+
+        private const uint TOKEN_ADJUST_PRIVILEGES = 0x20, TOKEN_QUERY = 0x8, SE_PRIVILEGE_ENABLED = 0x2;
+
+        [StructLayout(LayoutKind.Sequential, Pack = 4)]
+        private struct TOKEN_PRIVILEGES { public uint Count; public long Luid; public uint Attributes; }
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool LookupPrivilegeValue(string system, string name, out long luid);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool AdjustTokenPrivileges(IntPtr token, bool disableAll, ref TOKEN_PRIVILEGES state, uint len, IntPtr prev, IntPtr retLen);
+
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr h);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetFilePointerEx(SafeFileHandle h, long distance, out long newPos, uint method);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetEndOfFile(SafeFileHandle h);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetFileValidData(SafeFileHandle h, long length);
 
         /// <summary>Contenu calculable : chaque mot de 8 octets dépend de sa position absolue (splitmix64).</summary>
         private static void Fill(long[] words, ulong seed, long absoluteOffset)
