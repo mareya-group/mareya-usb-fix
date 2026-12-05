@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Threading.Tasks;
@@ -17,6 +18,9 @@ namespace MareyaUSBFix.UI
         private readonly Banner _banner = new Banner { Dock = DockStyle.Fill, Margin = new Padding(0) };
         private readonly FlowLayoutPanel _tiles = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.White, WrapContents = true };
         private PcInfo _last;
+        private List<CheckItem> _checks = new List<CheckItem>();
+        private readonly Dictionary<string, TestResult> _tests = new Dictionary<string, TestResult>();
+        private static readonly string[] TestOrder = { "Clavier", "Écran", "Son", "Micro", "Webcam" };
 
         public bool Busy { get; private set; }
 
@@ -33,17 +37,34 @@ namespace MareyaUSBFix.UI
             var details = new Card { Dock = DockStyle.Fill, Title = "Configuration", Padding = new Padding(16, 46, 16, 14), Margin = new Padding(0) };
             details.Controls.Add(_tiles);
 
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = Theme.Background };
+            // Tests guidés (le technicien teste, le logiciel note)
+            var tests = new Card { Dock = DockStyle.Fill, Padding = new Padding(16, 12, 16, 10), Margin = new Padding(0, 0, 0, 14) };
+            var tflow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Color.White };
+            var tLabel = new Label { Text = "Tests guidés :", AutoSize = true, Font = Theme.Bold, ForeColor = Theme.Text, Margin = new Padding(0, 10, 8, 0) };
+            var bKey = new ModernButton("Clavier", ButtonKind.Secondary, "\uE765");
+            var bScreen = new ModernButton("Écran", ButtonKind.Secondary, "\uE7F4");
+            var bSound = new ModernButton("Son et micro", ButtonKind.Secondary, "\uE767");
+            var bCam = new ModernButton("Webcam", ButtonKind.Secondary, "\uE722");
+            tflow.Controls.AddRange(new Control[] { tLabel, bKey, bScreen, bSound, bCam });
+            tests.Controls.Add(tflow);
+            bKey.Click += (s, e) => { using (var f = new KeyboardTestForm()) { f.ShowDialog(FindForm()); if (f.Result != null) SetTest("Clavier", f.Result); } };
+            bScreen.Click += (s, e) => { using (var f = new ScreenTestForm()) { f.ShowDialog(FindForm()); if (f.Result != null) SetTest("Écran", f.Result); } };
+            bSound.Click += (s, e) => { using (var f = new SoundTestForm()) { f.ShowDialog(FindForm()); if (f.Sound != null) { SetTest("Son", f.Sound); SetTest("Micro", f.Mic); } } };
+            bCam.Click += (s, e) => { var r = WebcamTest.Run(FindForm()); if (r != null) SetTest("Webcam", r); };
+
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, BackColor = Theme.Background };
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 80));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.Controls.Add(actions, 0, 0);
             layout.Controls.Add(_banner, 0, 1);
-            layout.Controls.Add(details, 0, 2);
+            layout.Controls.Add(tests, 0, 2);
+            layout.Controls.Add(details, 0, 3);
             Controls.Add(layout);
 
             _analyse.Click += async (s, e) => await AnalyseAsync();
-            _sheet.Click += (s, e) => { if (_last != null) ClientReport.Create(FindForm(), BuildSheet(_last), forSale: true); };
+            _sheet.Click += (s, e) => { if (_last != null) ClientReport.Create(FindForm(), BuildSheet(_last, _checks, _tests), forSale: true); };
             _sheet.Enabled = false;
             _banner.Set(BannerKind.Info, "Fiche technique de cet ordinateur",
                 "Processeur, mémoire, disque et sa santé, batterie, Windows : idéal pour vendre un PC d'occasion. Ne modifie rien.");
@@ -57,10 +78,29 @@ namespace MareyaUSBFix.UI
             try
             {
                 var pc = await Task.Run(() => PcInfo.Read());
+                _checks = await Task.Run(() => PcChecks.Run());
                 Show(pc);
             }
             catch (Exception ex) { _banner.Set(BannerKind.Danger, "Lecture impossible.", ex.Message); }
             finally { Busy = false; _analyse.Enabled = true; UseWaitCursor = false; }
+        }
+
+        private void SetTest(string name, TestResult r)
+        {
+            if (r == null) return;
+            _tests[name] = r;
+            if (_last != null) Show(_last);
+        }
+
+        private static Color? StateColor(CheckState st) =>
+            st == CheckState.Ok ? Theme.Success : st == CheckState.Warning ? Theme.Warning : st == CheckState.Bad ? Theme.Danger : (Color?)Theme.Muted;
+
+        private void Section(string title)
+        {
+            var l = new Label { Text = title, AutoSize = false, Width = Math.Max(300, _tiles.ClientSize.Width - 30), Height = 30, Font = Theme.Bold, ForeColor = Theme.Text, BackColor = Color.White, Margin = new Padding(2, 6, 0, 0), TextAlign = ContentAlignment.BottomLeft };
+            if (_tiles.Controls.Count > 0) _tiles.SetFlowBreak(_tiles.Controls[_tiles.Controls.Count - 1], true);
+            _tiles.Controls.Add(l);
+            _tiles.SetFlowBreak(l, true);
         }
 
         private void Show(PcInfo pc)
@@ -69,6 +109,7 @@ namespace MareyaUSBFix.UI
             _sheet.Enabled = true;
             _tiles.SuspendLayout();
             _tiles.Controls.Clear();
+            Section("Matériel");
             void Tile(string label, string value, string hint = "", Color? c = null, int width = 0)
             {
                 if (string.IsNullOrWhiteSpace(value)) return;
@@ -98,16 +139,32 @@ namespace MareyaUSBFix.UI
                 Tile("Windows", win, string.Join(" · ", new[] { ver, act }.Where(x => x.Length > 0)),
                      pc.Activated == false ? Theme.Danger : (Color?)null, wide);
             }
+            if (_checks.Count > 0)
+            {
+                Section("Contrôles avant vente");
+                foreach (var c in _checks) Tile(c.Name, c.Value, c.Detail ?? "", StateColor(c.State), c.Name == "Verrou entreprise" || c.Name == "Pilotes" ? wide : 0);
+            }
+            Section("Tests guidés" + (_tests.Count == 0 ? " (boutons ci-dessus)" : ""));
+            foreach (var name in TestOrder)
+            {
+                if (_tests.TryGetValue(name, out var t)) Tile(name, t.Ok ? "OK" : "Défaut", t.Value, t.Ok ? Theme.Success : Theme.Danger, wide);
+                else Tile(name, "Non testé", "", Theme.Muted);
+            }
             _tiles.ResumeLayout();
 
-            if (pc.Activated == false) _banner.Set(BannerKind.Warning, pc.Title, "Windows n'est pas activé : à régler avant la vente.");
+            var lockC = _checks.FirstOrDefault(c => c.Name == "Verrou entreprise" && c.State == CheckState.Bad);
+            var bios = _checks.FirstOrDefault(c => c.Name == "Mot de passe BIOS" && c.State == CheckState.Bad);
+            var drv = _checks.FirstOrDefault(c => c.Name == "Pilotes" && c.State == CheckState.Bad);
+            if (lockC != null) _banner.Set(BannerKind.Danger, "PC encore lié à une entreprise : ne pas vendre en l'état", lockC.Detail + ". Après une réinitialisation, il peut exiger le compte de l'entreprise.");
+            else if (bios != null) _banner.Set(BannerKind.Warning, pc.Title + " : mot de passe BIOS présent", "Retirez-le avant la vente (sinon le client ne pourra rien régler).");
+            else if (drv != null) _banner.Set(BannerKind.Warning, pc.Title + " : pilotes à installer", drv.Detail);
+            else if (pc.Activated == false) _banner.Set(BannerKind.Warning, pc.Title, "Windows n'est pas activé : à régler avant la vente.");
             else if (pc.SystemDiskPercent < 50 || bat?.HealthPercent < 60) _banner.Set(BannerKind.Warning, pc.Title, "Un composant est usé (disque ou batterie) : voir les détails.");
             else _banner.Set(BannerKind.Success, pc.Title, "Configuration lue. Cliquez sur « Fiche à envoyer » pour la partager ou l'imprimer.");
         }
 
         internal static ClientReport BuildSheet(PcInfo pc)
         {
-            var bat = pc.Battery?.Batteries.FirstOrDefault(x => x.DesignCapacity > 0);
             var rep = new ClientReport
             {
                 Kind = "Fiche technique",
@@ -130,9 +187,34 @@ namespace MareyaUSBFix.UI
             rep.Row("Écran", pc.Resolution)
                .Row("Windows", pc.Windows == null ? null : pc.Windows + (pc.Activated == true ? " — activé" : pc.Activated == false ? " — non activé" : ""))
                .Row("N° de série", pc.SerialNumber);
+            AddDefaultNotes(rep, pc);
+            return rep;
+        }
+
+        internal static ClientReport BuildSheet(PcInfo pc, List<CheckItem> checks, Dictionary<string, TestResult> tests)
+        {
+            var rep = BuildSheet(pc);
+            var notes = rep.Notes.ToList();
+            rep.Notes.Clear();
+            foreach (var c in checks ?? new List<CheckItem>())
+            {
+                if (c.State == CheckState.Unknown) continue;
+                string v = c.Name == "Verrou entreprise" && c.State == CheckState.Ok ? "Aucun (PC libre)" : c.Value;
+                rep.Row(c.Name, v);
+            }
+            var done = new List<string>();
+            foreach (var name in TestOrder)
+                if (tests != null && tests.TryGetValue(name, out var t)) { rep.Row(name, t.Value); done.Add(name.ToLowerInvariant()); }
+            if (done.Count > 0) rep.Notes.Add("Testé à la main par notre technicien : " + string.Join(", ", done) + ".");
+            rep.Notes.AddRange(notes);
+            return rep;
+        }
+
+        private static void AddDefaultNotes(ClientReport rep, PcInfo pc)
+        {
+            var bat = pc.Battery?.Batteries.FirstOrDefault(x => x.DesignCapacity > 0);
             rep.Notes.Add("Ordinateur testé : disque, batterie et système vérifiés avec Mareya USB Fix.");
             if (bat?.HealthPercent < 60) rep.Notes.Add("Batterie usée : une batterie neuve est disponible en boutique.");
-            return rep;
         }
 
         // ---------- Démonstration ----------
@@ -155,6 +237,29 @@ namespace MareyaUSBFix.UI
             return pc;
         }
 
-        internal void LoadDemo() => Show(DemoPc());
+        internal static List<CheckItem> DemoChecks() => new List<CheckItem>
+        {
+            new CheckItem { Name = "Pilotes", Value = "Tous installés", State = CheckState.Ok },
+            new CheckItem { Name = "Verrou entreprise", Value = "Aucun", Detail = "PC libre", State = CheckState.Ok },
+            new CheckItem { Name = "BitLocker", Value = "Désactivé", State = CheckState.Ok },
+            new CheckItem { Name = "Mot de passe BIOS", Value = "Aucun", State = CheckState.Ok },
+            new CheckItem { Name = "Wi-Fi", Value = "Présent", Detail = "Intel Wireless-AC 8265", State = CheckState.Ok },
+            new CheckItem { Name = "Bluetooth", Value = "Présent", State = CheckState.Ok },
+            new CheckItem { Name = "Webcam", Value = "Présent", Detail = "HP HD Camera", State = CheckState.Ok },
+        };
+
+        internal static Dictionary<string, TestResult> DemoTests() => new Dictionary<string, TestResult>
+        {
+            ["Clavier"] = new TestResult { Ok = true, Value = "Toutes les touches OK" },
+            ["Écran"] = new TestResult { Ok = true, Value = "Aucun défaut (pixels, taches, lignes)" },
+            ["Son"] = new TestResult { Ok = true, Value = "Haut-parleurs gauche et droit OK" },
+        };
+
+        internal void LoadDemo()
+        {
+            _checks = DemoChecks();
+            foreach (var kv in DemoTests()) _tests[kv.Key] = kv.Value;
+            Show(DemoPc());
+        }
     }
 }

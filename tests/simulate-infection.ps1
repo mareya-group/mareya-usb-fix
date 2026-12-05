@@ -293,6 +293,8 @@ $p = Start-Process $Exe -ArgumentList "/pcinfo", "/log", "`"$pcLog`"" -Wait -Pas
 Get-Content $pcLog | ForEach-Object { Write-Host "    $_" }
 Check ($p.ExitCode -eq 0) "fiche PC lue : processeur et mémoire (code $($p.ExitCode))"
 Check (Select-String -Path $pcLog -Pattern '^Windows : Windows' -Quiet) "version de Windows lue"
+Check (Select-String -Path $pcLog -Pattern '^Contrôle Pilotes : ' -Quiet) "contrôle des pilotes fait"
+Check (Select-String -Path $pcLog -Pattern '^Contrôle Verrou entreprise : ' -Quiet) "contrôle du verrou entreprise fait"
 
 Write-Host "== Batterie"
 $batLog = Join-Path $backing "..\battery.log"

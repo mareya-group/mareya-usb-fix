@@ -322,7 +322,7 @@ namespace MareyaUSBFix.UI
             }
             // Exemples de rapports client
             using (var b = BatteryPage.BuildReport(DemoBattery()).Render()) b.Save(Path.Combine(folder, "7-rapport-batterie.png"), System.Drawing.Imaging.ImageFormat.Png);
-            var sheet = PcPage.BuildSheet(PcPage.DemoPc());
+            var sheet = PcPage.BuildSheet(PcPage.DemoPc(), PcPage.DemoChecks(), PcPage.DemoTests());
             sheet.Rows.Insert(0, new KeyValuePair<string, string>("Prix", "3 500 000 FG"));
             sheet.Rows.Insert(1, new KeyValuePair<string, string>("Garantie", "3 mois"));
             using (var b = sheet.Render()) b.Save(Path.Combine(folder, "9-fiche-pc.png"), System.Drawing.Imaging.ImageFormat.Png);

@@ -110,6 +110,7 @@ namespace MareyaUSBFix
                     Log("Écran : " + pc.Resolution);
                     Log("Windows : " + pc.Windows + (pc.Activated == true ? " (activé)" : pc.Activated == false ? " (non activé)" : ""));
                     Log("Batterie : " + pc.BatteryText);
+                    foreach (var c in PcChecks.Run()) Log("Contrôle " + c);
                     return string.IsNullOrWhiteSpace(pc.Cpu) || pc.RamBytes <= 0 ? 1 : 0;
                 }
                 catch (Exception ex) { Log("Erreur : " + ex.Message); return -1; }
