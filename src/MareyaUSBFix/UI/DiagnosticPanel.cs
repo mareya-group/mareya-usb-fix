@@ -304,6 +304,9 @@ namespace MareyaUSBFix.UI
             _full.Enabled = writable && !Busy;
             _quick.Enabled = writable && !Busy;
             _stop.Enabled = Busy && _cts != null;
+            // Une seule ligne de boutons : « Arrêter » prend la place de « Vitesse » pendant un test
+            _stop.Visible = Busy && _cts != null;
+            _speed.Visible = !_stop.Visible;
         }
 
         private void LogFromWorker(string message)
