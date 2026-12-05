@@ -119,8 +119,15 @@ namespace MareyaUSBFix.UI
                 Location = new Point(20, 50), Size = new Size(204, 40)
             });
 
+            // Signature, tout en bas du menu
+            var sign = new Panel { Dock = DockStyle.Bottom, Height = 58, BackColor = Theme.Navy };
+            sign.Paint += (s2, e2) => { using (var p = new Pen(Theme.NavyLight)) e2.Graphics.DrawLine(p, 20, 0, sign.Width - 20, 0); };
+            sign.Controls.Add(new Label { Text = "Conçu par Mareya Group", Font = Theme.Bold, ForeColor = Color.White, BackColor = Theme.Navy, AutoSize = true, Location = new Point(20, 10) });
+            sign.Controls.Add(new Label { Text = "Sonfonia T7, Conakry · 624 43 30 89", Font = Theme.Small, ForeColor = Color.FromArgb(0x9F, 0xB3, 0xD6), BackColor = Theme.Navy, AutoSize = true, Location = new Point(20, 32) });
+
             sidebar.Controls.Add(navFlow);
             sidebar.Controls.Add(protect);
+            sidebar.Controls.Add(sign);
             sidebar.Controls.Add(brand);
 
             // Contenu
