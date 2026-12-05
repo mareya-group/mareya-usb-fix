@@ -88,9 +88,14 @@ namespace MareyaUSBFix.Core
                             {
                                 string provider = k?.GetValue("ProviderID") as string;
                                 string upn = k?.GetValue("UPN") as string;
+                                string url = k?.GetValue("DiscoveryServiceFullURL") as string;
                                 object state = k?.GetValue("EnrollmentState");
-                                if (!string.IsNullOrWhiteSpace(provider) && (state == null || Convert.ToInt32(state) == 1))
-                                    found.Add("gestion à distance" + (string.IsNullOrWhiteSpace(upn) ? "" : " (" + upn + ")"));
+                                // Une vraie inscription d'entreprise a un serveur (URL) ou un compte (UPN) ;
+                                // Windows crée aussi des inscriptions locales sans serveur (ex. « WMI_Bridge_Server ») : ignorées.
+                                bool real = !string.IsNullOrWhiteSpace(provider)
+                                            && (!string.IsNullOrWhiteSpace(url) || !string.IsNullOrWhiteSpace(upn))
+                                            && (state == null || Convert.ToInt32(state) == 1);
+                                if (real) found.Add("gestion à distance" + (string.IsNullOrWhiteSpace(upn) ? " (" + provider + ")" : " (" + upn + ")"));
                             }
                 }
             }
