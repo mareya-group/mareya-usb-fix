@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 namespace MareyaUSBFix.UI
 {
-    public enum ReportTone { Good, Warning, Bad, Neutral }
+    public enum ReportTone { Good, Warning, Bad, Neutral, Info }
 
     /// <summary>Contenu d'un rapport client (diagnostic, désinfection, batterie).</summary>
     public sealed class ClientReport
@@ -48,7 +48,7 @@ namespace MareyaUSBFix.UI
 
         private static Color ToneColor(ReportTone t) =>
             t == ReportTone.Good ? Color.FromArgb(0x15, 0x80, 0x3D) : t == ReportTone.Warning ? Color.FromArgb(0xB4, 0x53, 0x09)
-            : t == ReportTone.Bad ? Color.FromArgb(0xB9, 0x1C, 0x1C) : Color.FromArgb(0x47, 0x55, 0x69);
+            : t == ReportTone.Bad ? Color.FromArgb(0xB9, 0x1C, 0x1C) : t == ReportTone.Info ? Color.FromArgb(0x1D, 0x4E, 0x89) : Color.FromArgb(0x47, 0x55, 0x69);
 
         /// <summary>Dessine le rapport (1080 px de large, format téléphone) en PNG.</summary>
         public Bitmap Render()
@@ -199,7 +199,7 @@ namespace MareyaUSBFix.UI
         }
 
         /// <summary>Demande le nom du client et son appareil (facultatifs) puis crée le rapport.</summary>
-        public static void Create(IWin32Window owner, ClientReport report, string deviceHint = "")
+        public static void Create(IWin32Window owner, ClientReport report, string deviceHint = "", bool forSale = false)
         {
             using (var dlg = new Form
             {
@@ -208,10 +208,10 @@ namespace MareyaUSBFix.UI
                 Font = Theme.Body, BackColor = Color.White
             })
             {
-                var l1 = new Label { Text = "Nom du client (facultatif)", AutoSize = true, Location = new Point(20, 18), Font = Theme.Bold };
+                var l1 = new Label { Text = forSale ? "Prix de vente (facultatif, ex. 3 500 000 FG)" : "Nom du client (facultatif)", AutoSize = true, Location = new Point(20, 18), Font = Theme.Bold };
                 var t1 = new TextBox { Location = new Point(20, 42), Width = 420 };
-                var l2 = new Label { Text = "Appareil (facultatif, ex. « HP EliteBook 840 »)", AutoSize = true, Location = new Point(20, 84), Font = Theme.Bold };
-                var t2 = new TextBox { Location = new Point(20, 108), Width = 420, Text = deviceHint ?? "" };
+                var l2 = new Label { Text = forSale ? "Garantie (facultatif, ex. 3 mois)" : "Appareil (facultatif, ex. « HP EliteBook 840 »)", AutoSize = true, Location = new Point(20, 84), Font = Theme.Bold };
+                var t2 = new TextBox { Location = new Point(20, 108), Width = 420, Text = forSale ? "" : deviceHint ?? "" };
                 var hint = new Label { Text = "Le rapport sera enregistré sur le Bureau et copié pour WhatsApp.", AutoSize = true, Location = new Point(20, 148), ForeColor = Theme.Muted, Font = Theme.Small };
                 var ok = new Button { Text = "Créer le rapport", DialogResult = DialogResult.OK, Location = new Point(250, 190), Size = new Size(190, 38), FlatStyle = FlatStyle.Flat };
                 var cancel = new Button { Text = "Annuler", DialogResult = DialogResult.Cancel, Location = new Point(130, 190), Size = new Size(110, 38), FlatStyle = FlatStyle.Flat };
@@ -220,8 +220,18 @@ namespace MareyaUSBFix.UI
                 dlg.Controls.AddRange(new Control[] { l1, t1, l2, t2, hint, ok, cancel });
                 dlg.AcceptButton = ok; dlg.CancelButton = cancel;
                 if (dlg.ShowDialog(owner) != DialogResult.OK) return;
-                report.Client = t1.Text.Trim();
-                report.ClientDevice = t2.Text.Trim();
+                if (forSale)
+                {
+                    var top = new List<KeyValuePair<string, string>>();
+                    if (t1.Text.Trim().Length > 0) top.Add(new KeyValuePair<string, string>("Prix", t1.Text.Trim()));
+                    if (t2.Text.Trim().Length > 0) top.Add(new KeyValuePair<string, string>("Garantie", t2.Text.Trim()));
+                    report.Rows.InsertRange(0, top);
+                }
+                else
+                {
+                    report.Client = t1.Text.Trim();
+                    report.ClientDevice = t2.Text.Trim();
+                }
                 report.Time = DateTime.Now;
             }
             try { report.SaveAndShare(owner); }

@@ -1,0 +1,224 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Management;
+
+namespace MareyaUSBFix.Core
+{
+    /// <summary>Fiche technique d'un ordinateur (lecture seule, par WMI) : pour vendre un PC d'occasion en toute transparence.</summary>
+    public sealed class PcInfo
+    {
+        public string Manufacturer { get; set; }
+        public string Model { get; set; }
+        public string SerialNumber { get; set; }
+        public string Cpu { get; set; }
+        public int Cores { get; set; }
+        public int Threads { get; set; }
+        public long RamBytes { get; set; }
+        public int RamModules { get; set; }
+        public int RamSlots { get; set; }
+        public string RamType { get; set; }
+        public int RamSpeed { get; set; }
+        public List<string> Disks { get; } = new List<string>();
+        public string SystemDiskHealth { get; set; }
+        public int? SystemDiskPercent { get; set; }
+        public List<string> Gpus { get; } = new List<string>();
+        public string Resolution { get; set; }
+        public string Windows { get; set; }
+        public bool? Activated { get; set; }
+        public BatteryReport Battery { get; set; }
+        public List<string> Errors { get; } = new List<string>();
+
+        public string Title => string.Join(" ", new[] { Manufacturer, Model }.Where(s => !string.IsNullOrWhiteSpace(s))).Trim();
+
+        public string RamText =>
+            RamBytes <= 0 ? null
+            : $"{Math.Round(RamBytes / 1073741824.0)} Go" + (string.IsNullOrEmpty(RamType) ? "" : " " + RamType)
+              + (RamSpeed > 0 ? $" {RamSpeed} MHz" : "")
+              + (RamSlots > 0 ? $" ({RamModules} barrette{(RamModules > 1 ? "s" : "")} sur {RamSlots} emplacement{(RamSlots > 1 ? "s" : "")})" : "");
+
+        public string CpuText => string.IsNullOrWhiteSpace(Cpu) ? null
+            : Cpu + (Cores > 0 ? $" ({Cores} cœurs" + (Threads > Cores ? $", {Threads} threads)" : ")") : "");
+
+        public static PcInfo Read(Action<string> log = null)
+        {
+            log = log ?? (_ => { });
+            var pc = new PcInfo();
+            void Try(string what, Action a) { try { a(); } catch (Exception ex) { pc.Errors.Add(what); log($"{what} : {ex.Message}"); } }
+
+            Try("Ordinateur", () =>
+            {
+                foreach (var o in Query("SELECT Manufacturer, Model, TotalPhysicalMemory FROM Win32_ComputerSystem"))
+                {
+                    pc.Manufacturer = CleanMaker(S(o, "Manufacturer"));
+                    pc.Model = S(o, "Model");
+                    pc.RamBytes = Convert.ToInt64(o["TotalPhysicalMemory"] ?? 0L);
+                }
+                // Lenovo met le vrai nom commercial dans Win32_ComputerSystemProduct.Version
+                foreach (var o in Query("SELECT Version, IdentifyingNumber FROM Win32_ComputerSystemProduct"))
+                {
+                    string v = S(o, "Version");
+                    if ((pc.Manufacturer ?? "").StartsWith("Lenovo", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(v) && v.Length > 3) pc.Model = v;
+                    pc.SerialNumber = Valid(S(o, "IdentifyingNumber"));
+                }
+                if (pc.SerialNumber == null)
+                    foreach (var o in Query("SELECT SerialNumber FROM Win32_BIOS")) pc.SerialNumber = Valid(S(o, "SerialNumber"));
+            });
+            Try("Processeur", () =>
+            {
+                foreach (var o in Query("SELECT Name, NumberOfCores, NumberOfLogicalProcessors FROM Win32_Processor"))
+                {
+                    pc.Cpu = System.Text.RegularExpressions.Regex.Replace(S(o, "Name") ?? "", @"\s+", " ").Replace("(R)", "").Replace("(TM)", "").Replace(" CPU", "").Trim();
+                    pc.Cores += Convert.ToInt32(o["NumberOfCores"] ?? 0);
+                    pc.Threads += Convert.ToInt32(o["NumberOfLogicalProcessors"] ?? 0);
+                }
+            });
+            Try("Mémoire", () =>
+            {
+                long total = 0;
+                foreach (var o in Query("SELECT Capacity, Speed, ConfiguredClockSpeed, SMBIOSMemoryType FROM Win32_PhysicalMemory"))
+                {
+                    total += Convert.ToInt64(o["Capacity"] ?? 0L);
+                    pc.RamModules++;
+                    int speed = Convert.ToInt32(o["ConfiguredClockSpeed"] ?? o["Speed"] ?? 0);
+                    if (speed == 0) speed = Convert.ToInt32(o["Speed"] ?? 0);
+                    pc.RamSpeed = Math.Max(pc.RamSpeed, speed);
+                    pc.RamType = pc.RamType ?? MemoryType(Convert.ToInt32(o["SMBIOSMemoryType"] ?? 0));
+                }
+                if (total > 0) pc.RamBytes = total;
+                foreach (var o in Query("SELECT MemoryDevices FROM Win32_PhysicalMemoryArray"))
+                    pc.RamSlots += Convert.ToInt32(o["MemoryDevices"] ?? 0);
+                if (pc.RamSlots < pc.RamModules) pc.RamSlots = 0; // valeur incohérente : on ne l'affiche pas
+            });
+            Try("Disques", () =>
+            {
+                var scope = new ManagementScope(@"\\.\root\Microsoft\Windows\Storage");
+                scope.Connect();
+                using (var s = new ManagementObjectSearcher(scope, new ObjectQuery("SELECT FriendlyName, MediaType, BusType, Size FROM MSFT_PhysicalDisk")))
+                    foreach (ManagementObject o in s.Get())
+                    {
+                        int bus = Convert.ToInt32(o["BusType"] ?? 0), media = Convert.ToInt32(o["MediaType"] ?? 0);
+                        if (bus == 7 || bus == 12 || bus == 15) continue; // USB, carte SD, disque virtuel : pas le disque du PC
+                        string kind = bus == 17 ? "SSD NVMe" : media == 4 ? "SSD" : media == 3 ? "Disque dur" : "Disque";
+                        long size = Convert.ToInt64(o["Size"] ?? 0L);
+                        pc.Disks.Add($"{kind} {Capacity(size)}  ({(S(o, "FriendlyName") ?? "").Trim()})");
+                    }
+            });
+            Try("Santé du disque", () =>
+            {
+                string sys = Environment.GetFolderPath(Environment.SpecialFolder.Windows).Substring(0, 3);
+                var h = DiskHealth.Check(sys);
+                pc.SystemDiskPercent = h.Percent;
+                pc.SystemDiskHealth = h.Percent.HasValue ? $"{h.Percent} % ({h.VerdictText.ToLowerInvariant()})" : h.VerdictText;
+            });
+            Try("Carte graphique", () =>
+            {
+                foreach (var o in Query("SELECT Name, CurrentHorizontalResolution, CurrentVerticalResolution FROM Win32_VideoController"))
+                {
+                    string n = S(o, "Name");
+                    if (string.IsNullOrWhiteSpace(n) || n.IndexOf("Basic Display", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Remote", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    pc.Gpus.Add(n.Replace("(R)", "").Replace("(TM)", "").Trim());
+                    int w = Convert.ToInt32(o["CurrentHorizontalResolution"] ?? 0), hgt = Convert.ToInt32(o["CurrentVerticalResolution"] ?? 0);
+                    if (w > 0 && hgt > 0 && pc.Resolution == null) pc.Resolution = $"{w} × {hgt}";
+                }
+            });
+            Try("Windows", () =>
+            {
+                foreach (var o in Query("SELECT Caption, OSArchitecture, BuildNumber FROM Win32_OperatingSystem"))
+                {
+                    string cap = (S(o, "Caption") ?? "").Replace("Microsoft ", "").Trim();
+                    int.TryParse(S(o, "BuildNumber"), out int build);
+                    // Windows 11 se déclare parfois « Windows 10 » : le numéro de version fait foi
+                    if (build >= 22000 && cap.StartsWith("Windows 10")) cap = "Windows 11" + cap.Substring(10);
+                    pc.Windows = $"{cap} {S(o, "OSArchitecture")}".Trim() + (build > 0 ? $" (version {build})" : "");
+                }
+            });
+            Try("Activation", () =>
+            {
+                foreach (var o in Query("SELECT LicenseStatus FROM SoftwareLicensingProduct WHERE ApplicationID='55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL"))
+                {
+                    int st = Convert.ToInt32(o["LicenseStatus"] ?? 0);
+                    if (st == 1) { pc.Activated = true; break; }
+                    pc.Activated = false;
+                }
+            });
+            Try("Batterie", () =>
+            {
+                var b = BatteryReport.Read(log);
+                if (b.Batteries.Count > 0) pc.Battery = b;
+            });
+            log($"Fiche PC : {pc.Title}");
+            return pc;
+        }
+
+        public string BatteryText
+        {
+            get
+            {
+                var b = Battery?.Batteries.FirstOrDefault(x => x.DesignCapacity > 0);
+                if (b == null) return Battery == null ? "Pas de batterie" : null;
+                return b.HealthPercent.HasValue ? $"{b.HealthPercent} % ({b.Verdict.ToLowerInvariant()})" : b.Verdict;
+            }
+        }
+
+        // ---------- Outils ----------
+
+        private static IEnumerable<ManagementObject> Query(string wql)
+        {
+            using (var s = new ManagementObjectSearcher(wql))
+                foreach (ManagementObject o in s.Get()) yield return o;
+        }
+
+        private static string S(ManagementBaseObject o, string p) => (o[p] as string)?.Trim();
+
+        private static string Valid(string serial)
+        {
+            if (string.IsNullOrWhiteSpace(serial)) return null;
+            string s = serial.Trim();
+            string up = s.ToUpperInvariant();
+            if (up.Contains("O.E.M") || up.Contains("DEFAULT") || up.Contains("TO BE FILLED") || up == "NONE" || up == "0" || s.Distinct().Count() <= 1) return null;
+            return s;
+        }
+
+        private static string CleanMaker(string m)
+        {
+            if (string.IsNullOrWhiteSpace(m)) return m;
+            string u = m.ToUpperInvariant();
+            if (u.StartsWith("HEWLETT") || u == "HP") return "HP";
+            if (u.StartsWith("DELL")) return "Dell";
+            if (u.StartsWith("LENOVO")) return "Lenovo";
+            if (u.StartsWith("ASUSTEK")) return "Asus";
+            if (u.StartsWith("ACER")) return "Acer";
+            if (u.StartsWith("TOSHIBA")) return "Toshiba";
+            if (u.StartsWith("MICRO-STAR")) return "MSI";
+            return m;
+        }
+
+        private static string MemoryType(int t)
+        {
+            switch (t)
+            {
+                case 20: return "DDR";
+                case 21: return "DDR2";
+                case 24: return "DDR3";
+                case 26: return "DDR4";
+                case 29: return "LPDDR3";
+                case 30: return "LPDDR4";
+                case 34: return "DDR5";
+                case 35: return "LPDDR5";
+                default: return null;
+            }
+        }
+
+        /// <summary>Capacité « commerciale » : 256 Go, 512 Go, 1 To…</summary>
+        public static string Capacity(long bytes)
+        {
+            if (bytes <= 0) return "?";
+            double gb = bytes / 1e9;
+            int[] std = { 32, 64, 120, 128, 240, 250, 256, 320, 480, 500, 512, 640, 750, 960, 1000, 1024, 2000, 2048, 4000 };
+            int near = std.OrderBy(x => Math.Abs(x - gb)).First();
+            double v = Math.Abs(near - gb) / near < 0.08 ? near : Math.Round(gb);
+            return v >= 1000 ? $"{v / 1000:0.#} To" : $"{v:0} Go";
+        }
+    }
+}

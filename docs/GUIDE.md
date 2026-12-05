@@ -125,7 +125,15 @@ Ouvrez l'onglet : la batterie est analysée en quelques secondes, sans rien modi
 **cycles de charge**, le fabricant et le modèle de la batterie. En dessous de 60 %, le logiciel
 conseille de la remplacer.
 
-## 8. Rapport client
+## 8. Fiche PC (onglet « Fiche PC »)
+
+La configuration de l'ordinateur s'affiche en quelques secondes : modèle et n° de série, processeur,
+mémoire (type, vitesse, emplacements utilisés), disques et **santé du disque**, batterie, carte
+graphique, écran, Windows et son **activation**. « Fiche à envoyer » crée une image aux couleurs de
+Mareya Group, avec si vous voulez le **prix** et la **garantie** : idéale pour vendre un PC d'occasion
+(WhatsApp, impression, à coller sur la machine). Lancez le logiciel depuis une clé USB : rien n'est installé.
+
+## 9. Rapport client
 
 Après une analyse, une désinfection, un diagnostic de disque ou une analyse de batterie, cliquez sur
 **« Rapport client »**. Saisissez si vous voulez le nom du client et son appareil : le rapport (une

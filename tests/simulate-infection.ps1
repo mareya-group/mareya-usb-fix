@@ -287,6 +287,13 @@ $p = Start-Process $Exe -ArgumentList "/selftest", "/log", "`"$selfLog`"" -Wait 
 Get-Content $selfLog | ForEach-Object { Write-Host "    $_" }
 Check ($p.ExitCode -eq 0) "calcul du pourcentage de santé juste sur 10 cas connus (code $($p.ExitCode))"
 
+Write-Host "== Fiche PC"
+$pcLog = Join-Path $backing "..\pcinfo.log"
+$p = Start-Process $Exe -ArgumentList "/pcinfo", "/log", "`"$pcLog`"" -Wait -PassThru
+Get-Content $pcLog | ForEach-Object { Write-Host "    $_" }
+Check ($p.ExitCode -eq 0) "fiche PC lue : processeur et mémoire (code $($p.ExitCode))"
+Check (Select-String -Path $pcLog -Pattern '^Windows : Windows' -Quiet) "version de Windows lue"
+
 Write-Host "== Batterie"
 $batLog = Join-Path $backing "..\battery.log"
 $p = Start-Process $Exe -ArgumentList "/battery", "/log", "`"$batLog`"" -Wait -PassThru

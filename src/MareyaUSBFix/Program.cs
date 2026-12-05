@@ -44,7 +44,8 @@ namespace MareyaUSBFix
                               || a.Equals("/restore", StringComparison.OrdinalIgnoreCase)
                               || a.Equals("/health", StringComparison.OrdinalIgnoreCase)
                               || a.Equals("/captest", StringComparison.OrdinalIgnoreCase)
-                              || a.Equals("/battery", StringComparison.OrdinalIgnoreCase)))
+                              || a.Equals("/battery", StringComparison.OrdinalIgnoreCase)
+                              || a.Equals("/pcinfo", StringComparison.OrdinalIgnoreCase)))
                 return RunCommandLine(args);
 
             Application.EnableVisualStyles();
@@ -92,6 +93,27 @@ namespace MareyaUSBFix
                 catch (Exception ex) { Log("Erreur : " + ex.Message); return -1; }
                 finally { if (!string.IsNullOrEmpty(logFile)) File.WriteAllLines(logFile, lines); }
                 return 0;
+            }
+
+            // MareyaUSBFix.exe /pcinfo : fiche technique de l'ordinateur
+            if (Flag("/pcinfo"))
+            {
+                try
+                {
+                    var pc = PcInfo.Read(Log);
+                    Log("Ordinateur : " + pc.Title + (pc.SerialNumber != null ? " (n° " + pc.SerialNumber + ")" : ""));
+                    Log("Processeur : " + pc.CpuText);
+                    Log("Mémoire : " + pc.RamText);
+                    foreach (var d in pc.Disks) Log("Disque : " + d);
+                    Log("Santé du disque : " + pc.SystemDiskHealth);
+                    foreach (var g in pc.Gpus) Log("Carte graphique : " + g);
+                    Log("Écran : " + pc.Resolution);
+                    Log("Windows : " + pc.Windows + (pc.Activated == true ? " (activé)" : pc.Activated == false ? " (non activé)" : ""));
+                    Log("Batterie : " + pc.BatteryText);
+                    return string.IsNullOrWhiteSpace(pc.Cpu) || pc.RamBytes <= 0 ? 1 : 0;
+                }
+                catch (Exception ex) { Log("Erreur : " + ex.Message); return -1; }
+                finally { if (!string.IsNullOrEmpty(logFile)) File.WriteAllLines(logFile, lines); }
             }
 
             // MareyaUSBFix.exe /battery : santé de la batterie (0 = lue, 2 = pas de batterie)
