@@ -13,8 +13,8 @@ namespace MareyaUSBFix.UI
     public sealed class DiagnosticPanel : UserControl
     {
         private readonly ModernButton _health = new ModernButton("Vérifier la santé", ButtonKind.Primary, Theme.Icons.Health);
-        private readonly ModernButton _speed = new ModernButton("Test de vitesse", ButtonKind.Secondary, Theme.Icons.Speed);
-        private readonly ModernButton _quick = new ModernButton("Test rapide (≈ 5 min)", ButtonKind.Primary, Theme.Icons.Shield);
+        private readonly ModernButton _speed = new ModernButton("Vitesse", ButtonKind.Secondary, Theme.Icons.Speed);
+        private readonly ModernButton _quick = new ModernButton("Test rapide", ButtonKind.Primary, Theme.Icons.Shield);
         private readonly ModernButton _full = new ModernButton("Test complet", ButtonKind.Secondary, Theme.Icons.Shield);
         private readonly ModernButton _stop = new ModernButton("Arrêter", ButtonKind.Secondary, Theme.Icons.Stop);
         private readonly Banner _banner = new Banner { Dock = DockStyle.Fill, Margin = new Padding(0) };
