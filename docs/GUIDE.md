@@ -103,8 +103,8 @@ informations : le logiciel l'indique (« État inconnu ») au lieu d'inventer un
 **Test rapide (≈ 5 min)** : le premier réflexe face à une clé ou un disque douteux. Le logiciel
 place des **blocs témoins** de 1 Mo répartis du début à la fin de l'espace libre (un tous les 1 Go
 pour 1 To), puis les relit. Une fausse capacité les perd ou les écrase les uns sur les autres :
-verdict en quelques minutes, même pour 1 To. Fonctionne sur les disques en **NTFS** ; une clé en
-FAT32 doit être formatée en NTFS (si elle est vide) ou passée au test complet. Un résultat
+verdict en quelques minutes, même pour 1 To. Fonctionne en NTFS et exFAT. En FAT32, un fichier ne
+peut pas dépasser 4 Go : au-delà, formatez la clé en exFAT ou NTFS (si elle est vide) ou faites le test complet. Un résultat
 « AUTHENTIQUE » est très fiable ; pour une preuve octet par octet, faites le test complet.
 
 Si la santé affiche un **numéro de série illisible** ou un **modèle de boîtier USB** (JMicron,

@@ -257,7 +257,7 @@ namespace MareyaUSBFix.Core
                         int err = Marshal.GetLastWin32Error();
                         if (err == 112 || err == 39 || err == 223)
                             throw new IOException("Ce lecteur ne permet pas de réserver tout l'espace d'un coup (format " + drive.DriveFormat +
-                                                  ", FAT32 limite les fichiers à 4 Go). Formatez-le en NTFS s'il est vide, ou lancez le test complet.");
+                                                  ", FAT32 limite les fichiers à 4 Go). Formatez-le en exFAT ou NTFS s'il est vide, ou lancez le test complet.");
                         throw new Win32Exception(err);
                     }
                     if (!SetFileValidData(h, size))

@@ -191,7 +191,7 @@ namespace MareyaUSBFix.UI
                         $"Le test rapide écrit des blocs témoins de 1 Mo répartis sur les {free / 1e9:0.#} Go d'espace libre de {d.Letter}, puis les relit.\n\n" +
                         "• Vos fichiers ne sont pas touchés ; le fichier de test est supprimé à la fin, même si vous l'arrêtez.\n" +
                         "• Durée : quelques minutes, même pour 1 To.\n" +
-                        "• Sur une clé FAT32, il faut d'abord la formater en NTFS (si elle est vide) ou faire le test complet.\n\nLancer le test ?",
+                        "• Clé en FAT32 de plus de 4 Go : formatez-la d'abord en exFAT ou NTFS (si elle est vide), ou faites le test complet.\n\nLancer le test ?",
                         "Test rapide d'authenticité", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes)
                     return;
             }
