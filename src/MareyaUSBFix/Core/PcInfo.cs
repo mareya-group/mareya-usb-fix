@@ -69,6 +69,7 @@ namespace MareyaUSBFix.Core
                 foreach (var o in Query("SELECT Name, NumberOfCores, NumberOfLogicalProcessors FROM Win32_Processor"))
                 {
                     pc.Cpu = System.Text.RegularExpressions.Regex.Replace(S(o, "Name") ?? "", @"\s+", " ").Replace("(R)", "").Replace("(TM)", "").Replace(" CPU", "").Trim();
+                    pc.Cpu = System.Text.RegularExpressions.Regex.Replace(pc.Cpu, @"\s*@\s*([\d.]+)\s*GHz", m => " (" + m.Groups[1].Value.Replace(".", ",") + " GHz)");
                     pc.Cores += Convert.ToInt32(o["NumberOfCores"] ?? 0);
                     pc.Threads += Convert.ToInt32(o["NumberOfLogicalProcessors"] ?? 0);
                 }

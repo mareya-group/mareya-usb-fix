@@ -83,7 +83,7 @@ namespace MareyaUSBFix.UI
             Tile("Mémoire (RAM)", pc.RamBytes > 0 ? $"{Math.Round(pc.RamBytes / 1073741824.0)} Go" : null,
                  string.Join(" · ", new[] { pc.RamType, pc.RamSpeed > 0 ? pc.RamSpeed + " MHz" : null, pc.RamSlots > 0 ? $"{pc.RamModules}/{pc.RamSlots} emplacements" : null }.Where(x => x != null)));
             Tile("Santé du disque", pc.SystemDiskPercent.HasValue ? $"{pc.SystemDiskPercent} %" : pc.SystemDiskHealth, "", HealthGauge.ColorFor(pc.SystemDiskPercent));
-            foreach (var d in pc.Disks) Tile("Disque", d.Split(new[] { "  (" }, StringSplitOptions.None)[0], d.Contains("  (") ? d.Substring(d.IndexOf("  (") + 3).TrimEnd(')') : "");
+            foreach (var d in pc.Disks) Tile("Disque", d.Split(new[] { "  (" }, StringSplitOptions.None)[0], d.Contains("  (") ? d.Substring(d.IndexOf("  (") + 3).TrimEnd(')') : "", null, wide);
             var bat = pc.Battery?.Batteries.FirstOrDefault(x => x.DesignCapacity > 0);
             Tile("Batterie", bat?.HealthPercent != null ? $"{bat.HealthPercent} %" : pc.BatteryText, bat != null ? bat.Verdict : "", HealthGauge.ColorFor(bat?.HealthPercent));
             foreach (var g in pc.Gpus) Tile("Carte graphique", g, "", null, wide);
@@ -133,7 +133,7 @@ namespace MareyaUSBFix.UI
             var pc = new PcInfo
             {
                 Manufacturer = "HP", Model = "EliteBook 840 G5", SerialNumber = "5CG8231XYZ",
-                Cpu = "Intel Core i5-8350U @ 1.70GHz", Cores = 4, Threads = 8,
+                Cpu = "Intel Core i5-8350U (1,70 GHz)", Cores = 4, Threads = 8,
                 RamBytes = 16L * 1073741824, RamModules = 2, RamSlots = 2, RamType = "DDR4", RamSpeed = 2400,
                 SystemDiskPercent = 96, SystemDiskHealth = "96 % (bon état)", Resolution = "1920 × 1080",
                 Windows = "Windows 11 Professionnel 64 bits (version 22631)", Activated = true
