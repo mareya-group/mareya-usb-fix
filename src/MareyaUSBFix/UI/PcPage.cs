@@ -82,13 +82,22 @@ namespace MareyaUSBFix.UI
             Tile("Processeur", pc.Cpu, pc.Cores > 0 ? $"{pc.Cores} cœurs, {pc.Threads} threads" : "", null, wide);
             Tile("Mémoire (RAM)", pc.RamBytes > 0 ? $"{Math.Round(pc.RamBytes / 1073741824.0)} Go" : null,
                  string.Join(" · ", new[] { pc.RamType, pc.RamSpeed > 0 ? pc.RamSpeed + " MHz" : null, pc.RamSlots > 0 ? $"{pc.RamModules}/{pc.RamSlots} emplacements" : null }.Where(x => x != null)));
-            Tile("Santé du disque", pc.SystemDiskPercent.HasValue ? $"{pc.SystemDiskPercent} %" : pc.SystemDiskHealth, "", HealthGauge.ColorFor(pc.SystemDiskPercent));
+            Tile("Santé du disque", pc.SystemDiskPercent.HasValue ? $"{pc.SystemDiskPercent} %" : pc.SystemDiskHealth, "",
+                 pc.SystemDiskPercent.HasValue ? HealthGauge.ColorFor(pc.SystemDiskPercent)
+                 : pc.SystemDiskHealth == "Bon état" ? Theme.Success : pc.SystemDiskHealth == "À surveiller" ? Theme.Warning : (Color?)null);
             foreach (var d in pc.Disks) Tile("Disque", d.Split(new[] { "  (" }, StringSplitOptions.None)[0], d.Contains("  (") ? d.Substring(d.IndexOf("  (") + 3).TrimEnd(')') : "", null, wide);
             var bat = pc.Battery?.Batteries.FirstOrDefault(x => x.DesignCapacity > 0);
             Tile("Batterie", bat?.HealthPercent != null ? $"{bat.HealthPercent} %" : pc.BatteryText, bat != null ? bat.Verdict : "", HealthGauge.ColorFor(bat?.HealthPercent));
             foreach (var g in pc.Gpus) Tile("Carte graphique", g, "", null, wide);
             Tile("Écran", pc.Resolution, "résolution actuelle");
-            Tile("Windows", pc.Windows, pc.Activated == true ? "activé" : pc.Activated == false ? "NON activé" : "", null, wide);
+            {
+                string win = pc.Windows ?? "", ver = "";
+                int k = win.IndexOf(" (version ", StringComparison.Ordinal);
+                if (k > 0) { ver = win.Substring(k + 2).TrimEnd(')'); win = win.Substring(0, k); }
+                string act = pc.Activated == true ? "activé" : pc.Activated == false ? "NON activé" : "";
+                Tile("Windows", win, string.Join(" · ", new[] { ver, act }.Where(x => x.Length > 0)),
+                     pc.Activated == false ? Theme.Danger : (Color?)null, wide);
+            }
             _tiles.ResumeLayout();
 
             if (pc.Activated == false) _banner.Set(BannerKind.Warning, pc.Title, "Windows n'est pas activé : à régler avant la vente.");
