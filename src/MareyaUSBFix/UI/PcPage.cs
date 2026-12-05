@@ -24,6 +24,8 @@ namespace MareyaUSBFix.UI
         private static readonly string[] TestOrder = { "Clavier", "Écran", "Son", "Micro", "Webcam" };
 
         public bool Busy { get; private set; }
+        /// <summary>Clic sur la tuile Batterie : ouvrir l'onglet Batterie pour le détail.</summary>
+        public event Action OpenBattery;
 
         public PcPage()
         {
@@ -129,7 +131,12 @@ namespace MareyaUSBFix.UI
                  : pc.SystemDiskHealth == "Bon état" ? Theme.Success : pc.SystemDiskHealth == "À surveiller" ? Theme.Warning : (Color?)null);
             foreach (var d in pc.Disks) Tile("Disque", d.Split(new[] { "  (" }, StringSplitOptions.None)[0], d.Contains("  (") ? d.Substring(d.IndexOf("  (") + 3).TrimEnd(')') : "", null, wide);
             var bat = pc.Battery?.Batteries.FirstOrDefault(x => x.DesignCapacity > 0);
-            Tile("Batterie", bat?.HealthPercent != null ? $"{bat.HealthPercent} %" : pc.BatteryText, bat != null ? bat.Verdict : "", HealthGauge.ColorFor(bat?.HealthPercent));
+            Tile("Batterie", bat?.HealthPercent != null ? $"{bat.HealthPercent} %" : pc.BatteryText, bat != null ? bat.Verdict + " · détail ›" : "", HealthGauge.ColorFor(bat?.HealthPercent));
+            if (bat != null && _tiles.Controls[_tiles.Controls.Count - 1] is StatTile bt)
+            {
+                bt.Cursor = Cursors.Hand;
+                bt.Click += (s, e) => OpenBattery?.Invoke();
+            }
             foreach (var g in pc.Gpus) Tile("Carte graphique", g, "", null, wide);
             Tile("Écran", pc.Resolution, "résolution actuelle");
             {

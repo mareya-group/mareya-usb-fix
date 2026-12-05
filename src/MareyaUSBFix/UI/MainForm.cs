@@ -61,6 +61,7 @@ namespace MareyaUSBFix.UI
             BuildLayout();
             _repair.BusyChanged += OnBusyChanged;
             _diagnostic.BusyChanged += OnBusyChanged;
+            _pc.OpenBattery += () => ShowPage(2);
 
             if (demo) LoadDemo();
             else
