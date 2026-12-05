@@ -220,11 +220,15 @@ namespace MareyaUSBFix.UI
     {
         [DllImport("winmm.dll", CharSet = CharSet.Unicode)]
         private static extern int mciSendString(string command, StringBuilder ret, int retLen, IntPtr callback);
+        [DllImport("winmm.dll", CharSet = CharSet.Unicode)]
+        private static extern bool mciGetErrorString(int error, StringBuilder text, int len);
+        [DllImport("winmm.dll")] private static extern int waveOutGetNumDevs();
+        [DllImport("winmm.dll")] private static extern int waveInGetNumDevs();
 
         private readonly CheckBox _left = new CheckBox { Text = "J'entends le son à GAUCHE", AutoSize = true };
         private readonly CheckBox _right = new CheckBox { Text = "J'entends le son à DROITE", AutoSize = true };
         private readonly CheckBox _mic = new CheckBox { Text = "J'entends ma voix (micro OK)", AutoSize = true };
-        private readonly Label _status = new Label { AutoSize = true, ForeColor = Theme.Muted };
+        private readonly Label _status = new Label { AutoSize = true, ForeColor = Theme.Muted, MaximumSize = new Size(510, 0) };
         public TestResult Sound { get; private set; }
         public TestResult Mic { get; private set; }
 
@@ -249,8 +253,8 @@ namespace MareyaUSBFix.UI
             done.Location = new Point(24, 300);
             Controls.AddRange(new Control[] { bL, _left, bR, _right, bM, _mic, _status, done });
 
-            bL.Click += (s, e) => PlayTone(left: true);
-            bR.Click += (s, e) => PlayTone(left: false);
+            bL.Click += (s, e) => Play(left: true);
+            bR.Click += (s, e) => Play(left: false);
             bM.Click += (s, e) => TestMic();
             done.Click += (s, e) =>
             {
@@ -263,6 +267,33 @@ namespace MareyaUSBFix.UI
                 Mic = new TestResult { Ok = _mic.Checked, Value = _mic.Checked ? "Micro OK" : "Micro muet ou non testé" };
                 Close();
             };
+        }
+
+        private void Play(bool left)
+        {
+            if (waveOutGetNumDevs() == 0)
+            {
+                _status.Text = "Aucune sortie audio : pilote du son absent ou haut-parleurs désactivés (Gestionnaire de périphériques).";
+                _status.ForeColor = Theme.Danger; return;
+            }
+            _status.Text = left ? "Lecture du son à GAUCHE…" : "Lecture du son à DROITE…"; _status.ForeColor = Theme.Primary; Refresh();
+            try
+            {
+                PlayTone(left);
+                _status.Text = "Son joué. Rien entendu ? Vérifiez le volume (et qu'il n'est pas coupé), puis recommencez.";
+                _status.ForeColor = Theme.Muted;
+            }
+            catch (Exception ex)
+            {
+                _status.Text = "Lecture impossible : " + ex.Message; _status.ForeColor = Theme.Danger;
+                try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
+            }
+        }
+
+        private string MciError(int code)
+        {
+            var sb = new StringBuilder(256);
+            return mciGetErrorString(code, sb, sb.Capacity) ? sb.ToString() : "erreur " + code;
         }
 
         /// <summary>Son de 1,2 s sur une seule voie (WAV stéréo généré en mémoire).</summary>
@@ -292,17 +323,21 @@ namespace MareyaUSBFix.UI
             string file = Path.Combine(Path.GetTempPath(), "mareya-micro.wav");
             try
             {
+                if (waveInGetNumDevs() == 0) { _status.Text = "Aucun micro détecté : pilote absent ou micro désactivé."; _status.ForeColor = Theme.Danger; return; }
                 mciSendString("close mareyarec", null, 0, IntPtr.Zero);
-                if (mciSendString("open new type waveaudio alias mareyarec", null, 0, IntPtr.Zero) != 0) { _status.Text = "Aucun micro utilisable."; return; }
+                int err = mciSendString("open new type waveaudio alias mareyarec", null, 0, IntPtr.Zero);
+                if (err != 0) { _status.Text = "Micro inaccessible : " + MciError(err) + " (Paramètres Windows → Confidentialité → Microphone)."; _status.ForeColor = Theme.Danger; return; }
                 mciSendString("set mareyarec bitspersample 16 channels 1 samplespersec 22050", null, 0, IntPtr.Zero);
                 _status.Text = "Parlez maintenant… (3 secondes)"; _status.ForeColor = Theme.Primary; Refresh();
-                mciSendString("record mareyarec", null, 0, IntPtr.Zero);
+                err = mciSendString("record mareyarec", null, 0, IntPtr.Zero);
+                if (err != 0) { mciSendString("close mareyarec", null, 0, IntPtr.Zero); _status.Text = "Enregistrement impossible : " + MciError(err); _status.ForeColor = Theme.Danger; return; }
                 System.Threading.Thread.Sleep(3000);
                 mciSendString("stop mareyarec", null, 0, IntPtr.Zero);
                 mciSendString($"save mareyarec \"{file}\"", null, 0, IntPtr.Zero);
                 mciSendString("close mareyarec", null, 0, IntPtr.Zero);
                 _status.Text = "Réécoute de l'enregistrement…"; Refresh();
-                if (File.Exists(file)) using (var p = new SoundPlayer(file)) p.PlaySync();
+                if (!File.Exists(file)) { _status.Text = "Rien n'a été enregistré : le micro ne répond pas."; _status.ForeColor = Theme.Danger; return; }
+                using (var p = new SoundPlayer(file)) p.PlaySync();
                 _status.Text = "Avez-vous entendu votre voix ? Cochez la case si oui."; _status.ForeColor = Theme.Muted;
             }
             catch (Exception ex) { _status.Text = "Test du micro impossible : " + ex.Message; }
