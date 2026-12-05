@@ -320,6 +320,18 @@ namespace MareyaUSBFix.UI
                 }
                 form.Close();
             }
+            using (var kb = new KeyboardTestForm { StartPosition = FormStartPosition.Manual, Location = new Point(0, 0), ShowInTaskbar = false })
+            {
+                kb.Show();
+                kb.DemoAllBut("K", "%\nù", "Entrée");
+                for (int k = 0; k < 10; k++) { Application.DoEvents(); System.Threading.Thread.Sleep(30); }
+                using (var bmp = new Bitmap(kb.Width, kb.Height))
+                {
+                    kb.DrawToBitmap(bmp, new Rectangle(0, 0, kb.Width, kb.Height));
+                    bmp.Save(Path.Combine(folder, "10-test-clavier.png"), System.Drawing.Imaging.ImageFormat.Png);
+                }
+                kb.Close();
+            }
             // Exemples de rapports client
             using (var b = BatteryPage.BuildReport(DemoBattery()).Render()) b.Save(Path.Combine(folder, "7-rapport-batterie.png"), System.Drawing.Imaging.ImageFormat.Png);
             var sheet = PcPage.BuildSheet(PcPage.DemoPc(), PcPage.DemoChecks(), PcPage.DemoTests());

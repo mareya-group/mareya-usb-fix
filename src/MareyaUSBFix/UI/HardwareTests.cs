@@ -121,6 +121,13 @@ namespace MareyaUSBFix.UI
             return true; // la touche ne déclenche rien d'autre (ni bouton, ni Alt+F4)
         }
 
+        /// <summary>Démonstration (captures) : marque toutes les touches sauf celles indiquées.</summary>
+        internal void DemoAllBut(params string[] missing)
+        {
+            foreach (var k in _keys) k.Pressed = !missing.Contains(k.Label);
+            UpdateCount(); Invalidate();
+        }
+
         private void UpdateCount() => _count.Text = $"{_keys.Count(k => k.Pressed)} / {_keys.Count} touches testées";
 
         protected override void OnPaint(PaintEventArgs e)
