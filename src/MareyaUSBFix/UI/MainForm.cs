@@ -17,6 +17,7 @@ namespace MareyaUSBFix.UI
     {
         private readonly RepairPage _repair = new RepairPage();
         private readonly DiagnosticPanel _diagnostic = new DiagnosticPanel();
+        private readonly BatteryPage _battery = new BatteryPage();
         private readonly QuarantinePage _quarantine = new QuarantinePage();
         private readonly AboutPage _about = new AboutPage();
         private readonly List<NavItem> _nav = new List<NavItem>();
@@ -36,6 +37,7 @@ namespace MareyaUSBFix.UI
         {
             ("Réparation", "Supprime le virus « raccourci » et récupère vos fichiers cachés.", Theme.Icons.Shield),
             ("Diagnostic", "Santé du disque et test d'authenticité (fausses clés, vitesse réelle).", Theme.Icons.Health),
+            ("Batterie", "Santé de la batterie d'un ordinateur portable : usure, capacité réelle, cycles.", "\uE83F"),
             ("Quarantaine", "Ce que le logiciel a retiré : tout peut être remis à sa place.", Theme.Icons.Box),
             ("À propos", "Mareya USB Fix, logiciel gratuit de Mareya Group.", Theme.Icons.Info),
         };
@@ -147,14 +149,15 @@ namespace MareyaUSBFix.UI
             for (int i = 0; i < _nav.Count; i++) _nav[i].Selected = i == index;
             _pageTitle.Text = Pages[index].title;
             _pageSubtitle.Text = Pages[index].subtitle;
-            _driveStrip.Visible = index != 3;
+            _driveStrip.Visible = index != 2 && index != 4;
 
-            Control page = index == 0 ? _repair : index == 1 ? (Control)_diagnostic : index == 2 ? _quarantine : _about;
+            Control page = index == 0 ? _repair : index == 1 ? (Control)_diagnostic : index == 2 ? _battery : index == 3 ? _quarantine : _about;
             _host.SuspendLayout();
             _host.Controls.Clear();
             _host.Controls.Add(page);
             _host.ResumeLayout();
-            if (index == 2 && !_demo) _quarantine.Reload();
+            if (index == 3 && !_demo) _quarantine.Reload();
+            if (index == 2 && !_demo && !_battery.Busy) _ = _battery.AnalyseAsync();
         }
 
         // ---------- Lecteurs (tuiles) ----------
@@ -219,7 +222,7 @@ namespace MareyaUSBFix.UI
             _selected = entry;
             _repair.SetDrive(entry);
             _diagnostic.SetDrive(entry);
-            if (_page == 2 || force) _quarantine.SetDrive(entry);
+            if (_page == 3 || force) _quarantine.SetDrive(entry);
         }
 
         /// <summary>Les tuiles se partagent la largeur disponible ; défilement seulement s'il y a beaucoup de disques.</summary>
@@ -286,6 +289,7 @@ namespace MareyaUSBFix.UI
             _autoProtect.SetSilently(true);
             _repair.LoadDemo();
             _diagnostic.LoadDemo();
+            _battery.LoadDemo();
             _quarantine.LoadDemo();
         }
 
@@ -296,7 +300,7 @@ namespace MareyaUSBFix.UI
             using (var form = new MainForm(demo: true) { StartPosition = FormStartPosition.Manual, Location = new Point(0, 0), ShowInTaskbar = false })
             {
                 form.Show();
-                string[] names = { "1-reparation", "2-diagnostic", "3-quarantaine", "4-a-propos" };
+                string[] names = { "1-reparation", "2-diagnostic", "3-batterie", "4-quarantaine", "5-a-propos" };
                 for (int i = 0; i < names.Length; i++)
                 {
                     form.ShowPage(i);
@@ -312,6 +316,21 @@ namespace MareyaUSBFix.UI
                 }
                 form.Close();
             }
+            // Exemples de rapports client
+            using (var b = BatteryPage.BuildReport(DemoBattery()).Render()) b.Save(Path.Combine(folder, "6-rapport-batterie.png"), System.Drawing.Imaging.ImageFormat.Png);
+            var disk = new ClientReport { Kind = "Test du disque", Device = "Disque externe USB (SSD) E: — 1024 Go annoncés", Tone = ReportTone.Bad, Verdict = "FAUX OU DÉFECTUEUX",
+                VerdictDetail = "Des données écrites ont été perdues : la capacité annoncée n'est pas réelle ou la mémoire est défaillante.", Client = "Mamadou Diallo", ClientDevice = "SSD externe 1 To" };
+            disk.Row("Test effectué", "Test rapide (zones témoins)").Row("Zones perdues", "871 sur 953").Row("Vitesse d'écriture", "11,2 Mo/s").Row("Modèle", "JMicron SCSI Disk Device").Row("Numéro de série", "Illisible (suspect)");
+            disk.Notes.Add("N'y stockez rien d'important : les fichiers peuvent disparaître sans prévenir.");
+            disk.Notes.Add("Numéro de série illisible : fréquent sur les faux disques et fausses clés.");
+            using (var b = disk.Render()) b.Save(Path.Combine(folder, "7-rapport-disque.png"), System.Drawing.Imaging.ImageFormat.Png);
+        }
+
+        private static Core.BatteryReport DemoBattery()
+        {
+            var r = new Core.BatteryReport { ComputerModel = "HP EliteBook 840 G5" };
+            r.Batteries.Add(new Core.BatteryInfo { Name = "HSTNN-DB8K", Manufacturer = "Hewlett-Packard", DesignCapacity = 50000, FullChargeCapacity = 27800, CycleCount = 612, Serial = "41207" });
+            return r;
         }
     }
 }

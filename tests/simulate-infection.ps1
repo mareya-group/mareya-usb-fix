@@ -287,6 +287,13 @@ $p = Start-Process $Exe -ArgumentList "/selftest", "/log", "`"$selfLog`"" -Wait 
 Get-Content $selfLog | ForEach-Object { Write-Host "    $_" }
 Check ($p.ExitCode -eq 0) "calcul du pourcentage de santé juste sur 10 cas connus (code $($p.ExitCode))"
 
+Write-Host "== Batterie"
+$batLog = Join-Path $backing "..\battery.log"
+$p = Start-Process $Exe -ArgumentList "/battery", "/log", "`"$batLog`"" -Wait -PassThru
+Get-Content $batLog | ForEach-Object { Write-Host "    $_" }
+Check ($p.ExitCode -eq 0 -or $p.ExitCode -eq 2) "lecture de la batterie sans erreur (code $($p.ExitCode) : 0 = lue, 2 = pas de batterie)"
+Check (Select-String -Path $batLog -Pattern 'Ordinateur' -Quiet) "modèle de l'ordinateur lu"
+
 Write-Host "== Diagnostic : test d'authenticité sur un vrai disque virtuel (VHD de 300 Mo)"
 $vhd = [IO.Path]::GetFullPath((Join-Path $backing "..\capacite.vhdx"))   # diskpart exige un chemin complet
 Remove-Item $vhd -Force -ErrorAction SilentlyContinue

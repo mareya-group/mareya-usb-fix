@@ -15,6 +15,8 @@ namespace MareyaUSBFix.UI
         private readonly ModernButton _scan = new ModernButton("Analyser", ButtonKind.Primary, Theme.Icons.Search);
         private readonly ModernButton _repair = new ModernButton("Réparer la sélection", ButtonKind.Primary, Theme.Icons.Repair);
         private readonly ModernButton _vaccinate = new ModernButton("Vacciner", ButtonKind.Secondary, Theme.Icons.Lock);
+        private readonly ModernButton _reportBtn = new ModernButton("Rapport client", ButtonKind.Secondary, BatteryPage.ReportIcon);
+        private ClientReport _lastReport;
         private readonly ToggleSwitch _includeSystem = new ToggleSwitch("Nettoyer aussi l'ordinateur (recommandé)");
         private readonly Banner _banner = new Banner { Dock = DockStyle.Fill };
         private readonly SlimProgress _progress = new SlimProgress { Dock = DockStyle.Fill, Visible = false, Value = -1 };
@@ -43,7 +45,7 @@ namespace MareyaUSBFix.UI
             var actions = new Card { Dock = DockStyle.Fill, Padding = new Padding(16, 14, 16, 14), Margin = new Padding(0, 0, 0, 14) };
             var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = true, BackColor = Color.White };
             _includeSystem.Margin = new Padding(10, 5, 0, 0);
-            flow.Controls.AddRange(new Control[] { _scan, _repair, _vaccinate, _includeSystem });
+            flow.Controls.AddRange(new Control[] { _scan, _repair, _vaccinate, _reportBtn, _includeSystem });
             actions.Controls.Add(flow);
 
             var results = new Card { Dock = DockStyle.Fill, Title = "Résultats de l'analyse", Padding = new Padding(16, 46, 16, 14), Margin = new Padding(0) };
@@ -72,6 +74,7 @@ namespace MareyaUSBFix.UI
             _scan.Click += async (s, e) => await ScanAsync();
             _repair.Click += async (s, e) => await RepairAsync();
             _vaccinate.Click += (s, e) => Vaccinate();
+            _reportBtn.Click += (s, e) => { if (_lastReport != null) ClientReport.Create(FindForm(), _lastReport); };
             _toggleLog.Click += (s, e) => { _logPanel.Visible = !_logPanel.Visible; _toggleLog.Text = _logPanel.Visible ? "Masquer le journal" : "Journal détaillé"; };
             _list.RowChecked += row => { if (row.Tag is Finding f) f.Selected = row.Checked; UpdateButtons(); };
 
@@ -85,6 +88,7 @@ namespace MareyaUSBFix.UI
             if (string.Equals(drive?.Root, _drive?.Root, StringComparison.OrdinalIgnoreCase)) { _drive = drive; return; }
             _drive = drive;
             _findings = new List<Finding>();
+            _lastReport = null;
             _list.Clear();
             _log.Clear();
             if (drive == null)
@@ -117,6 +121,9 @@ namespace MareyaUSBFix.UI
                 });
                 _scannedRoot = d.Root;
                 ShowFindings();
+                _lastReport = null;
+                if (!_findings.Any(f => f.Severity == Severity.Malicious))
+                    _lastReport = MakeReport(d, new List<Finding>(), 0, _findings.Count(f => f.Severity == Severity.Suspect));
             }
             catch (Exception ex)
             {
@@ -138,6 +145,7 @@ namespace MareyaUSBFix.UI
                 return;
 
             string root = _scannedRoot;
+            var drive = _drive;
             SetBusy(true);
             _banner.Set(BannerKind.Info, "Réparation en cours…", "Ne débranchez pas le lecteur.");
             try
@@ -164,6 +172,8 @@ namespace MareyaUSBFix.UI
                 ShowFindings();
 
                 int left = _findings.Count(f => f.Severity == Severity.Malicious);
+                if (drive != null) _lastReport = MakeReport(drive, selected, left, 0);
+                UpdateButtons();
                 if (left == 0)
                 {
                     _banner.Set(BannerKind.Success, "Réparation terminée : vos fichiers sont de nouveau visibles.",
@@ -232,6 +242,35 @@ namespace MareyaUSBFix.UI
             UpdateButtons();
         }
 
+        /// <summary>Rapport client après une analyse ou une désinfection.</summary>
+        private static ClientReport MakeReport(DriveEntry d, List<Finding> removed, int left, int suspects)
+        {
+            var rep = new ClientReport { Kind = "Désinfection", Device = $"{d.Kind} {d.Letter} « {d.Name} » — {d.Total / 1e9:0} Go" };
+            int bad = removed.Count(f => f.Severity == Severity.Malicious);
+            if (removed.Count == 0)
+            {
+                rep.Kind = "Analyse antivirus";
+                rep.Tone = ReportTone.Good;
+                rep.Verdict = "Aucun virus trouvé";
+                rep.VerdictDetail = "Le support a été analysé : il est propre.";
+                rep.Row("Éléments malveillants", "0");
+                if (suspects > 0) rep.Row("Éléments à vérifier", suspects.ToString());
+            }
+            else
+            {
+                rep.Tone = left == 0 ? ReportTone.Good : ReportTone.Warning;
+                rep.Verdict = left == 0 ? "Virus supprimé, fichiers récupérés" : $"{left} élément(s) n'ont pas pu être retirés";
+                rep.VerdictDetail = left == 0 ? "Les fichiers cachés par le virus sont de nouveau visibles." : "Une seconde intervention est nécessaire.";
+                rep.Row("Éléments malveillants retirés", bad.ToString());
+                foreach (var g in removed.GroupBy(f => f.Category).OrderByDescending(g => g.Count()))
+                    rep.Row(g.Key, g.Count().ToString());
+            }
+            try { if (Vaccine.IsVaccinated(d.Root)) rep.Row("Protection (vaccin)", "Installée"); } catch { }
+            rep.Notes.Add("N'ouvrez jamais un raccourci (flèche) qui porte le nom de votre clé ou de vos dossiers.");
+            rep.Notes.Add("Analysez vos clés après les avoir branchées sur un ordinateur inconnu (cyber, imprimerie…).");
+            return rep;
+        }
+
         private void SetBusy(bool busy)
         {
             Busy = busy;
@@ -249,6 +288,7 @@ namespace MareyaUSBFix.UI
             _vaccinate.Enabled = usable;
             _includeSystem.Enabled = !Busy;
             _repair.Enabled = !Busy && _findings.Any(f => f.Selected);
+            _reportBtn.Enabled = !Busy && _lastReport != null;
         }
 
         private void LogFromWorker(string message)

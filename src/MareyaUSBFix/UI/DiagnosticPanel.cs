@@ -30,8 +30,11 @@ namespace MareyaUSBFix.UI
         private readonly Label _gaugeText = new Label { AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, BackColor = Color.White, Location = new Point(181, 46), MaximumSize = new Size(560, 0) };
         private readonly Panel _gaugePanel = new Panel { Dock = DockStyle.Top, Height = 176, BackColor = Color.White, Visible = false };
         private readonly Panel _scroller = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.White };
+        private readonly ModernButton _report = new ModernButton("Rapport client", ButtonKind.Ghost, BatteryPage.ReportIcon) { Height = 30, Visible = false };
         private CancellationTokenSource _cts;
         private DriveEntry _drive;
+        private DiskHealthReport _lastHealth;
+        private CapacityTestResult _lastCap;
 
         public bool Busy { get; private set; }
         public event Action BusyChanged;
@@ -57,8 +60,15 @@ namespace MareyaUSBFix.UI
             _logPanel.Controls.Add(_log);
             details.Controls.Add(_logPanel);
             details.Controls.Add(_toggleLog);
-            details.Resize += (s, e) => _toggleLog.Location = new Point(details.Width - _toggleLog.Width - 14, 10);
+            details.Controls.Add(_report);
+            details.Resize += (s, e) =>
+            {
+                _toggleLog.Location = new Point(details.Width - _toggleLog.Width - 14, 10);
+                _report.Location = new Point(_toggleLog.Left - _report.Width - 8, 10);
+            };
             _toggleLog.BringToFront();
+            _report.BringToFront();
+            _report.Click += (s, e) => { var r = BuildReport(); if (r != null) ClientReport.Create(FindForm(), r); };
 
             var statusHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(4, 8, 4, 0) };
             statusHost.Controls.Add(_status);
@@ -90,7 +100,7 @@ namespace MareyaUSBFix.UI
         {
             bool changed = !string.Equals(drive?.Root, _drive?.Root, StringComparison.OrdinalIgnoreCase);
             _drive = drive;
-            if (changed) { ResetView(); _log.Clear(); }
+            if (changed) { ResetView(); _log.Clear(); _lastHealth = null; _lastCap = null; _report.Visible = false; }
             UpdateButtons();
         }
 
@@ -122,6 +132,7 @@ namespace MareyaUSBFix.UI
             {
                 var report = await Task.Run(() => DiskHealth.Check(d.Root, LogFromWorker));
                 ShowHealth(report);
+                _lastHealth = report; _report.Visible = true;
                 Log($"Santé de {d.Root} : {report.VerdictText}");
             }
             catch (Exception ex)
@@ -228,6 +239,7 @@ namespace MareyaUSBFix.UI
                 var token = _cts.Token;
                 var r = await Task.Run(() => CapacityTest.Run(d.Root, mode, progress, token, LogFromWorker));
                 ShowCapacity(r, mode);
+                if (!r.Cancelled) { _lastCap = r; _report.Visible = true; }
             }
             catch (Exception ex)
             {
@@ -275,6 +287,56 @@ namespace MareyaUSBFix.UI
             else if (mode == CapacityTestMode.Full) _banner.Set(BannerKind.Success, "AUTHENTIQUE : toute la mémoire testée est fiable", "Chaque octet écrit a été relu sans erreur.");
             else if (mode == CapacityTestMode.Quick) _banner.Set(BannerKind.Success, "AUTHENTIQUE selon le test rapide", $"Les {r.Samples} zones témoins, du début à la fin de l'espace libre, ont été relues sans erreur.");
             else _banner.Set(BannerKind.Success, "Aucune erreur sur l'échantillon testé", $"Écriture {r.WriteMBps:0.0} Mo/s · lecture {r.ReadMBps:0.0} Mo/s. Lancez le test d'authenticité pour prouver la capacité.");
+        }
+
+        /// <summary>Rapport client : santé (si vérifiée) + dernier test d'authenticité, avec un verdict clair.</summary>
+        private ClientReport BuildReport()
+        {
+            var d = _drive;
+            if (d == null || (_lastHealth == null && _lastCap == null)) return null;
+            var rep = new ClientReport
+            {
+                Kind = _lastCap != null ? "Test du disque" : "Santé du disque",
+                Device = $"{d.Kind} {d.Letter} — {d.Total / 1e9:0} Go annoncés"
+            };
+            if (_lastCap != null)
+            {
+                var c = _lastCap;
+                bool bad = c.BytesBad > 0;
+                rep.Tone = bad ? ReportTone.Bad : ReportTone.Good;
+                rep.Verdict = bad ? "FAUX OU DÉFECTUEUX" : c.Mode == CapacityTestMode.Speed ? "Aucune erreur sur l'échantillon" : "AUTHENTIQUE";
+                rep.VerdictDetail = bad
+                    ? "Des données écrites ont été perdues : la capacité annoncée n'est pas réelle ou la mémoire est défaillante."
+                    : c.Mode == CapacityTestMode.Quick ? $"Les {c.Samples} zones témoins, réparties sur tout le disque, ont été relues sans erreur."
+                    : c.Mode == CapacityTestMode.Full ? "Toute la mémoire testée a été écrite et relue sans erreur." : "Test de vitesse sur 256 Mo.";
+                string test = c.Mode == CapacityTestMode.Quick ? "Test rapide (zones témoins)" : c.Mode == CapacityTestMode.Full ? "Test complet" : "Test de vitesse";
+                rep.Row("Test effectué", test);
+                if (c.Mode == CapacityTestMode.Quick) rep.Row("Zones perdues", $"{c.BadSamples} sur {c.Samples}");
+                else rep.Row("Données vérifiées", $"{c.BytesVerified / 1e9:0.00} Go").Row("Données perdues", $"{c.BytesBad / 1e6:0} Mo");
+                rep.Row("Vitesse d'écriture", $"{c.WriteMBps:0.0} Mo/s").Row("Vitesse de lecture", $"{c.ReadMBps:0.0} Mo/s");
+                if (bad) rep.Notes.Add("N'y stockez rien d'important : les fichiers peuvent disparaître sans prévenir.");
+            }
+            if (_lastHealth != null)
+            {
+                var h = _lastHealth;
+                if (_lastCap == null)
+                {
+                    rep.Tone = h.Suspicious ? ReportTone.Warning : h.Verdict == HealthVerdict.Good ? ReportTone.Good
+                             : h.Verdict == HealthVerdict.Warning ? ReportTone.Warning : h.Verdict == HealthVerdict.Critical ? ReportTone.Bad : ReportTone.Neutral;
+                    rep.Verdict = h.Suspicious ? "Santé non vérifiable" : h.VerdictText + (h.Percent.HasValue ? $" — {h.Percent} %" : "");
+                    rep.VerdictDetail = h.Suspicious ? "Ce disque présente des signes de faux disque : un test d'authenticité est conseillé." : "";
+                }
+                else if (h.Percent.HasValue) rep.Row("Santé du disque", $"{h.Percent} %");
+                foreach (var kv in h.Details)
+                {
+                    if (kv.Key == "État selon Windows" && h.Suspicious) continue;
+                    rep.Row(kv.Key, kv.Value);
+                }
+                foreach (var reason in h.Reasons.Where(x => !x.StartsWith("Lancez le")))
+                    rep.Notes.Add(reason);
+            }
+            if (rep.Tone == ReportTone.Good && rep.Notes.Count == 0) rep.Notes.Add("Faites quand même des sauvegardes régulières de vos fichiers importants.");
+            return rep;
         }
 
         /// <summary>Revenir en haut des détails (sinon la zone peut rester défilée et couper la jauge).</summary>

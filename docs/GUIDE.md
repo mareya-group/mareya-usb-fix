@@ -118,6 +118,20 @@ capacité annoncée, testez la clé **vide**. Le test peut être long (≈ 1 h p
 
 **Test de vitesse (rapide)** : écrit et relit 256 Mo pour mesurer la vitesse réelle.
 
+## 7. Batterie d'un ordinateur portable (onglet « Batterie »)
+
+Ouvrez l'onglet : la batterie est analysée en quelques secondes, sans rien modifier. Vous voyez sa
+**santé en %** (capacité réelle comparée à la capacité d'origine), la capacité en Wh, le nombre de
+**cycles de charge**, le fabricant et le modèle de la batterie. En dessous de 60 %, le logiciel
+conseille de la remplacer.
+
+## 8. Rapport client
+
+Après une analyse, une désinfection, un diagnostic de disque ou une analyse de batterie, cliquez sur
+**« Rapport client »**. Saisissez si vous voulez le nom du client et son appareil : le rapport (une
+image aux couleurs de Mareya Group) est enregistré sur le Bureau, dans le dossier **« Rapports Mareya »**,
+et copié. Ouvrez la discussion WhatsApp du client et faites **Ctrl+V** pour le lui envoyer.
+
 ## Bon à savoir
 
 - Mareya USB Fix cible le virus raccourci. Il ne remplace pas un antivirus : faites aussi une

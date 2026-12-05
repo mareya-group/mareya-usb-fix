@@ -43,7 +43,8 @@ namespace MareyaUSBFix
             if (args.Any(a => a.Equals("/scan", StringComparison.OrdinalIgnoreCase)
                               || a.Equals("/restore", StringComparison.OrdinalIgnoreCase)
                               || a.Equals("/health", StringComparison.OrdinalIgnoreCase)
-                              || a.Equals("/captest", StringComparison.OrdinalIgnoreCase)))
+                              || a.Equals("/captest", StringComparison.OrdinalIgnoreCase)
+                              || a.Equals("/battery", StringComparison.OrdinalIgnoreCase)))
                 return RunCommandLine(args);
 
             Application.EnableVisualStyles();
@@ -91,6 +92,22 @@ namespace MareyaUSBFix
                 catch (Exception ex) { Log("Erreur : " + ex.Message); return -1; }
                 finally { if (!string.IsNullOrEmpty(logFile)) File.WriteAllLines(logFile, lines); }
                 return 0;
+            }
+
+            // MareyaUSBFix.exe /battery : santé de la batterie (0 = lue, 2 = pas de batterie)
+            if (Flag("/battery"))
+            {
+                try
+                {
+                    var br = BatteryReport.Read(Log);
+                    Log("Ordinateur : " + br.ComputerModel);
+                    if (br.Batteries.Count == 0) { Log("Aucune batterie détectée."); return 2; }
+                    foreach (var b in br.Batteries)
+                        Log($"Batterie {b.Name} : {b.Verdict} — santé {b.HealthPercent?.ToString() ?? "?"} %, {BatteryReport.Wh(b.FullChargeCapacity)} / {BatteryReport.Wh(b.DesignCapacity)}, cycles {b.CycleCount?.ToString() ?? "?"}");
+                    return 0;
+                }
+                catch (Exception ex) { Log("Erreur : " + ex.Message); return -1; }
+                finally { if (!string.IsNullOrEmpty(logFile)) File.WriteAllLines(logFile, lines); }
             }
 
             // MareyaUSBFix.exe /captest E:\ [/speed | /quick] [/limit Mo] : test d'authenticité (0 = authentique, 1 = erreurs)
