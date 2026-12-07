@@ -26,6 +26,7 @@ namespace MareyaUSBFix.UI
         private readonly Label _empty = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Muted, Font = Theme.Body, BackColor = Color.White, Visible = false,
             Text = "Aucune intervention pour l'instant.\nChaque désinfection, diagnostic, analyse de batterie, fiche PC et effacement s'inscrit ici automatiquement." };
         private List<WorkshopEntry> _all = new List<WorkshopEntry>();
+        private Card _listCard;
 
         public RegistryPage()
         {
@@ -36,23 +37,24 @@ namespace MareyaUSBFix.UI
             var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Color.White };
             var lbl = new Label { Text = "Rechercher :", AutoSize = true, Font = Theme.Bold, ForeColor = Theme.Text, BackColor = Color.White, Margin = new Padding(0, 12, 6, 0) };
             _search.Margin = new Padding(0, 8, 12, 0);
-            flow.Controls.AddRange(new Control[] { lbl, _search, _excel, _folder, _stats });
+            flow.Controls.AddRange(new Control[] { lbl, _search, _excel, _folder });
             actions.Controls.Add(flow);
 
-            var listCard = new Card { Dock = DockStyle.Fill, Title = "Interventions", Padding = new Padding(14, 46, 14, 12), Margin = new Padding(0) };
+            _listCard = new Card { Dock = DockStyle.Fill, Title = "Interventions", Padding = new Padding(14, 46, 14, 12), Margin = new Padding(0) };
             _list.Columns.Add("Date", 118);
             _list.Columns.Add("Intervention", 112);
             _list.Columns.Add("Appareil", 260);
             _list.Columns.Add("Client", 120);
             _list.Columns.Add("Résultat", 240);
-            listCard.Controls.Add(_list);
-            listCard.Controls.Add(_empty);
+            _listCard.Controls.Add(_list);
+            _listCard.Controls.Add(_empty);
+            _list.ShowItemToolTips = true;
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Theme.Background };
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 80));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.Controls.Add(actions, 0, 0);
-            layout.Controls.Add(listCard, 0, 1);
+            layout.Controls.Add(_listCard, 0, 1);
             Controls.Add(layout);
 
             _search.TextChanged += (s, e) => Fill();
@@ -86,7 +88,7 @@ namespace MareyaUSBFix.UI
             _list.Items.Clear();
             foreach (var e in rows.Take(2000))
             {
-                var it = new ListViewItem(e.Date == default(DateTime) ? "" : e.Date.ToString("dd/MM/yyyy HH:mm"));
+                var it = new ListViewItem(e.Date == default(DateTime) ? "" : e.Date.ToString("dd/MM/yyyy HH:mm")) { ToolTipText = $"{e.Type} · {e.Device}\n{e.Result}" + (string.IsNullOrWhiteSpace(e.Client) ? "" : $"\nClient : {e.Client}") };
                 it.SubItems.Add(e.Type); it.SubItems.Add(e.Device); it.SubItems.Add(e.Client); it.SubItems.Add(e.Result);
                 string r = (e.Result ?? "").ToLowerInvariant();
                 if (r.Contains("faux") || r.Contains("erreur") || r.Contains("remplacer") || r.Contains("verrou") || r.Contains("défaut")) it.ForeColor = Theme.Danger;
@@ -96,7 +98,8 @@ namespace MareyaUSBFix.UI
             _empty.Visible = _all.Count == 0;
             _list.Visible = _all.Count > 0;
             var month = _all.Count(e => e.Date.Year == DateTime.Now.Year && e.Date.Month == DateTime.Now.Month);
-            _stats.Text = _all.Count == 0 ? "" : $"{month} intervention{(month > 1 ? "s" : "")} ce mois · {_all.Count} au total";
+            _listCard.Title = _all.Count == 0 ? "Interventions" : $"Interventions — {month} ce mois · {_all.Count} au total";
+            _listCard.Invalidate();
             FitColumns();
         }
 
