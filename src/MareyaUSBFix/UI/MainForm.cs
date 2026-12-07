@@ -17,6 +17,9 @@ namespace MareyaUSBFix.UI
     {
         private readonly RepairPage _repair = new RepairPage();
         private readonly DiagnosticPanel _diagnostic = new DiagnosticPanel();
+        private readonly WipePage _wipe = new WipePage();
+        private readonly RegistryPage _registry = new RegistryPage();
+        private readonly ModernButton _update = new ModernButton("Mise à jour", ButtonKind.Primary, Theme.Icons.Refresh) { Visible = false };
         private readonly BatteryPage _battery = new BatteryPage();
         private readonly PcPage _pc = new PcPage();
         private readonly QuarantinePage _quarantine = new QuarantinePage();
@@ -38,8 +41,10 @@ namespace MareyaUSBFix.UI
         {
             ("Réparation", "Supprime le virus « raccourci » et récupère vos fichiers cachés.", Theme.Icons.Shield),
             ("Diagnostic", "Santé du disque et test d'authenticité (fausses clés, vitesse réelle).", Theme.Icons.Health),
+            ("Effacement", "Efface définitivement une clé ou un disque, avec un certificat pour le client.", WipePage.WipeIcon),
             ("Batterie", "Santé de la batterie d'un ordinateur portable : usure, capacité réelle, cycles.", "\uE83F"),
             ("Fiche PC", "Configuration complète de l'ordinateur, à envoyer ou imprimer pour la vente.", PcPage.PcIcon),
+            ("Registre", "Historique de toutes les interventions de l'atelier.", RegistryPage.RegistryIcon),
             ("Quarantaine", "Ce que le logiciel a retiré : tout peut être remis à sa place.", Theme.Icons.Box),
             ("À propos", "Mareya USB Fix, logiciel gratuit de Mareya Group.", Theme.Icons.Info),
         };
@@ -61,7 +66,8 @@ namespace MareyaUSBFix.UI
             BuildLayout();
             _repair.BusyChanged += OnBusyChanged;
             _diagnostic.BusyChanged += OnBusyChanged;
-            _pc.OpenBattery += () => ShowPage(2);
+            _pc.OpenBattery += () => ShowPage(3);
+            _wipe.BusyChanged += OnBusyChanged;
 
             if (demo) LoadDemo();
             else
@@ -81,6 +87,17 @@ namespace MareyaUSBFix.UI
                     };
                 };
                 FormClosed += (s, e) => _watcher?.Dispose();
+                // Nouvelle version publiée ? (en silence, sans bloquer)
+                Shown += async (s, e) =>
+                {
+                    string latest = await UpdateCheck.LatestAsync();
+                    if (UpdateCheck.IsNewer(latest, Theme.Version) && !IsDisposed)
+                    {
+                        _update.Text = "Nouvelle version " + latest;
+                        _update.Visible = true;
+                        _update.Location = new Point(_refresh.Left - _update.Width - 10, 8);
+                    }
+                };
             }
             ShowPage(0);
         }
@@ -102,13 +119,13 @@ namespace MareyaUSBFix.UI
             for (int i = 0; i < Pages.Length; i++)
             {
                 int index = i;
-                var item = new NavItem(Pages[i].title, Pages[i].icon) { Dock = DockStyle.None, Width = 236, Margin = new Padding(0, 0, 0, 4) };
+                var item = new NavItem(Pages[i].title, Pages[i].icon) { Dock = DockStyle.None, Width = 236, Margin = new Padding(0, 0, 0, 2) };
                 item.Click += (s, e) => ShowPage(index);
                 _nav.Add(item);
                 navFlow.Controls.Add(item);
             }
 
-            var protect = new Panel { Dock = DockStyle.Bottom, Height = 104, BackColor = Theme.Navy, Padding = new Padding(20, 0, 16, 20) };
+            var protect = new Panel { Dock = DockStyle.Bottom, Height = 94, BackColor = Theme.Navy, Padding = new Padding(20, 0, 16, 20) };
             _autoProtect.Location = new Point(18, 16);
             _autoProtect.Width = 216;
             protect.Controls.Add(_autoProtect);
@@ -140,7 +157,13 @@ namespace MareyaUSBFix.UI
             _refresh.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _refresh.Click += (s, e) => LoadDrives();
             header.Controls.Add(_refresh);
-            header.Resize += (s, e) => _refresh.Location = new Point(header.Width - _refresh.Width, 8);
+            header.Controls.Add(_update);
+            header.Resize += (s, e) =>
+            {
+                _refresh.Location = new Point(header.Width - _refresh.Width, 8);
+                _update.Location = new Point(_refresh.Left - _update.Width - 10, 8);
+            };
+            _update.Click += (s, e) => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(AboutPage.ReleasesUrl) { UseShellExecute = true }); } catch { } };
             _driveStrip.Controls.Add(_tiles);
             _driveStrip.Resize += (s, e) => LayoutTiles();
 
@@ -159,16 +182,18 @@ namespace MareyaUSBFix.UI
             for (int i = 0; i < _nav.Count; i++) _nav[i].Selected = i == index;
             _pageTitle.Text = Pages[index].title;
             _pageSubtitle.Text = Pages[index].subtitle;
-            _driveStrip.Visible = index <= 1 || index == 4;
+            _driveStrip.Visible = index <= 2 || index == 6;
 
-            Control page = index == 0 ? _repair : index == 1 ? (Control)_diagnostic : index == 2 ? _battery : index == 3 ? _pc : index == 4 ? _quarantine : _about;
+            Control[] pages = { _repair, _diagnostic, _wipe, _battery, _pc, _registry, _quarantine, _about };
+            Control page = pages[index];
             _host.SuspendLayout();
             _host.Controls.Clear();
             _host.Controls.Add(page);
             _host.ResumeLayout();
-            if (index == 4 && !_demo) _quarantine.Reload();
-            if (index == 3 && !_demo && !_pc.Busy) _ = _pc.AnalyseAsync();
-            if (index == 2 && !_demo && !_battery.Busy) _ = _battery.AnalyseAsync();
+            if (index == 6 && !_demo) _quarantine.Reload();
+            if (index == 5 && !_demo) _registry.Reload();
+            if (index == 4 && !_demo && !_pc.Busy) _ = _pc.AnalyseAsync();
+            if (index == 3 && !_demo && !_battery.Busy) _ = _battery.AnalyseAsync();
         }
 
         // ---------- Lecteurs (tuiles) ----------
@@ -233,7 +258,8 @@ namespace MareyaUSBFix.UI
             _selected = entry;
             _repair.SetDrive(entry);
             _diagnostic.SetDrive(entry);
-            if (_page == 4 || force) _quarantine.SetDrive(entry);
+            _wipe.SetDrive(entry);
+            if (_page == 6 || force) _quarantine.SetDrive(entry);
         }
 
         /// <summary>Les tuiles se partagent la largeur disponible ; défilement seulement s'il y a beaucoup de disques.</summary>
@@ -248,7 +274,7 @@ namespace MareyaUSBFix.UI
             _driveStrip.Height = overflow ? 126 : 108;
         }
 
-        private bool AnyBusy => _repair.Busy || _diagnostic.Busy;
+        private bool AnyBusy => _repair.Busy || _diagnostic.Busy || _wipe.Busy;
 
         private void OnBusyChanged()
         {
@@ -302,6 +328,8 @@ namespace MareyaUSBFix.UI
             _diagnostic.LoadDemo();
             _battery.LoadDemo();
             _pc.LoadDemo();
+            _wipe.LoadDemo();
+            _registry.LoadDemo();
             _quarantine.LoadDemo();
         }
 
@@ -312,7 +340,7 @@ namespace MareyaUSBFix.UI
             using (var form = new MainForm(demo: true) { StartPosition = FormStartPosition.Manual, Location = new Point(0, 0), ShowInTaskbar = false })
             {
                 form.Show();
-                string[] names = { "1-reparation", "2-diagnostic", "3-batterie", "4-fiche-pc", "5-quarantaine", "6-a-propos" };
+                string[] names = { "1-reparation", "2-diagnostic", "3-effacement", "4-batterie", "5-fiche-pc", "6-registre", "7-quarantaine", "8-a-propos" };
                 for (int i = 0; i < names.Length; i++)
                 {
                     form.ShowPage(i);
@@ -346,6 +374,7 @@ namespace MareyaUSBFix.UI
             sheet.Rows.Insert(0, new KeyValuePair<string, string>("Prix", "3 500 000 FG"));
             sheet.Rows.Insert(1, new KeyValuePair<string, string>("Garantie", "3 mois"));
             using (var b = sheet.Render()) b.Save(Path.Combine(folder, "9-fiche-pc.png"), System.Drawing.Imaging.ImageFormat.Png);
+            using (var b = WipePage.BuildCertificate(WipePage.DemoResult()).Render()) b.Save(Path.Combine(folder, "11-certificat-effacement.png"), System.Drawing.Imaging.ImageFormat.Png);
             var disk = new ClientReport { Kind = "Test du disque", Device = "Disque externe USB (SSD) E: — 1024 Go annoncés", Tone = ReportTone.Bad, Verdict = "FAUX OU DÉFECTUEUX",
                 VerdictDetail = "Des données écrites ont été perdues : la capacité annoncée n'est pas réelle ou la mémoire est défaillante.", Client = "Mamadou Diallo", ClientDevice = "SSD externe 1 To" };
             disk.Row("Test effectué", "Test rapide (zones témoins)").Row("Zones perdues", "871 sur 953").Row("Vitesse d'écriture", "11,2 Mo/s").Row("Modèle", "JMicron SCSI Disk Device").Row("Numéro de série", "Illisible (suspect)");

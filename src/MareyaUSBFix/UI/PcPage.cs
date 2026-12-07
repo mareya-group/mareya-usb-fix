@@ -83,6 +83,9 @@ namespace MareyaUSBFix.UI
                 var pc = await Task.Run(() => PcInfo.Read());
                 _checks = await Task.Run(() => PcChecks.Run());
                 Show(pc);
+                var parts = new List<string> { pc.Cpu, pc.RamBytes > 0 ? $"{Math.Round(pc.RamBytes / 1073741824.0)} Go" : null, pc.Disks.Count > 0 ? pc.Disks[0].Split(new[] { "  (" }, StringSplitOptions.None)[0] : null, pc.BatteryText != null ? "batterie " + pc.BatteryText : null };
+                foreach (var c in _checks.Where(c => c.State == CheckState.Bad)) parts.Add(c.Name + " : " + c.Value);
+                WorkshopLog.Add("Fiche PC", pc.Title + (pc.SerialNumber != null ? " n° " + pc.SerialNumber : ""), string.Join(" · ", parts.Where(x => !string.IsNullOrWhiteSpace(x))));
             }
             catch (Exception ex) { _banner.Set(BannerKind.Danger, "Lecture impossible.", ex.Message); }
             finally { Busy = false; _analyse.Enabled = true; UseWaitCursor = false; }

@@ -70,6 +70,10 @@ namespace MareyaUSBFix.UI
             {
                 var r = await Task.Run(() => BatteryReport.Read());
                 Show(r);
+                var b = r.Batteries.FirstOrDefault(x => x.DesignCapacity > 0);
+                if (b != null)
+                    WorkshopLog.Add("Batterie", string.IsNullOrWhiteSpace(r.ComputerModel) ? "Ordinateur portable" : r.ComputerModel,
+                        b.HealthPercent.HasValue ? $"{b.HealthPercent} % : {b.Verdict.ToLowerInvariant()}" : b.Verdict);
             }
             catch (Exception ex) { _banner.Set(BannerKind.Danger, "Lecture impossible.", ex.Message); }
             finally { Busy = false; _analyse.Enabled = true; UseWaitCursor = false; }

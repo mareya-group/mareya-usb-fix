@@ -341,6 +341,21 @@ Check (Select-String -Path $quickLog -Pattern 'AUTHENTIQUE \(test rapide\)' -Qui
 Check (Select-String -Path $quickLog -Pattern 'blocs témoins' -Quiet) "test rapide : blocs témoins répartis"
 Check (-not (Test-Path "V:\Mareya Test Capacite")) "test rapide : fichier de test supprimé"
 Check ((Get-FileHash "V:\mon-document.txt").Hash -eq $hash) "test rapide : fichier personnel intact"
+Write-Host "== Effacement définitif (sur le disque virtuel)"
+"données confidentielles" | Set-Content "V:\secret.txt"
+$wipeLog = Join-Path $backing "..\wipe.log"
+$p = Start-Process $Exe -ArgumentList "/wipe", "V:\", "/log", "`"$wipeLog`"" -Wait -PassThru
+Get-Content $wipeLog | ForEach-Object { Write-Host "    $_" }
+Check ($p.ExitCode -eq 0) "effacement réussi (code $($p.ExitCode))"
+Start-Sleep -Seconds 2
+Check (-not (Test-Path "V:\secret.txt")) "effacement : l'ancien fichier a disparu"
+Check (-not (Test-Path "V:\Mareya Test Capacite")) "effacement : aucun fichier de remplissage laissé"
+Check (Select-String -Path $wipeLog -Pattern 'Méthode = Formatage' -Quiet) "certificat d'effacement rempli"
+$p = Start-Process $Exe -ArgumentList "/wipe", "C:\", "/log", "`"$wipeLog`"" -Wait -PassThru
+Check ($p.ExitCode -eq -1) "effacement refusé sur le disque de Windows"
+"x" | Set-Content "V:\mon-document.txt"
+$hash = (Get-FileHash "V:\mon-document.txt").Hash
+
 foreach ($fs in @("exfat", "fat32")) {
 @"
 select vdisk file="$vhd"

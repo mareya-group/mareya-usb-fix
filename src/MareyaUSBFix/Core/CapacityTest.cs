@@ -41,6 +41,16 @@ namespace MareyaUSBFix.Core
         public long DriveSize { get; set; }
         public int Samples { get; set; }
         public int BadSamples { get; set; }
+        /// <summary>Écart entre deux blocs témoins (test rapide).</summary>
+        public long QuickStep { get; set; }
+
+        /// <summary>
+        /// Test rapide raté : capacité réelle estimée. Que la fausse mémoire perde les écritures ou les « replie »,
+        /// il reste exactement un témoin intact par tranche réelle de « pas » octets.
+        /// </summary>
+        public long EstimatedRealCapacity =>
+            Mode == CapacityTestMode.Quick && BadSamples > 0 && QuickStep > 0
+                ? UsedBeforeTest + (long)(Samples - BadSamples) * QuickStep : 0;
         public double WriteMBps { get; set; }
         public double ReadMBps { get; set; }
         public bool Cancelled { get; set; }
@@ -53,7 +63,7 @@ namespace MareyaUSBFix.Core
             if (Mode == CapacityTestMode.Quick && !Cancelled)
                 return BadSamples > 0
                     ? $"FAUX OU DÉFECTUEUX : {BadSamples} zones témoins sur {Samples} ont perdu leurs données. La capacité annoncée ({Gb(DriveSize)}) n'est pas réelle " +
-                      $"ou la mémoire est défaillante. N'y stockez rien d'important. {speeds}"
+                      $"ou la mémoire est défaillante" + (EstimatedRealCapacity > 0 ? $" ; capacité réelle estimée : environ {Gb(EstimatedRealCapacity)}" : "") + $". N'y stockez rien d'important. {speeds}"
                     : $"AUTHENTIQUE (test rapide) : les {Samples} zones témoins réparties sur {Gb(BytesWritten > 0 ? SpanTested : 0)} d'espace libre ont été relues sans erreur. " +
                       $"Pour une preuve octet par octet, lancez le test complet. {speeds}";
             if (Cancelled)
@@ -90,7 +100,7 @@ namespace MareyaUSBFix.Core
         private const long SpeedTestSize = 256L << 20;
 
         public static CapacityTestResult Run(string root, CapacityTestMode mode, IProgress<CapacityProgress> progress,
-            CancellationToken token, Action<string> log = null, long limitBytes = 0)
+            CancellationToken token, Action<string> log = null, long limitBytes = 0, bool verify = true)
         {
             log = log ?? (_ => { });
             if (DriveScanner.IsSystemDrive(root))
@@ -163,7 +173,7 @@ namespace MareyaUSBFix.Core
                 // ---- Relecture et comparaison ----
                 sw.Restart();
                 long verified = 0;
-                for (int f = 0; f < fileIndex && verified < written && !token.IsCancellationRequested; f++)
+                for (int f = 0; verify && f < fileIndex && verified < written && !token.IsCancellationRequested; f++)
                 {
                     string path = Path.Combine(folder, $"test-{f:D4}.bin");
                     long thisFile = Math.Min(FileSize, written - verified);
@@ -234,7 +244,8 @@ namespace MareyaUSBFix.Core
                 DriveSize = drive.TotalSize,
                 UsedBeforeTest = drive.TotalSize - drive.TotalFreeSpace,
                 Samples = count,
-                SpanTested = size
+                SpanTested = size,
+                QuickStep = step
             };
             string path = Path.Combine(folder, "temoins.bin");
             ulong seed = (ulong)DateTime.UtcNow.Ticks;

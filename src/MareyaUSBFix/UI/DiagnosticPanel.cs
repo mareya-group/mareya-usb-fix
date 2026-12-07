@@ -133,6 +133,8 @@ namespace MareyaUSBFix.UI
                 var report = await Task.Run(() => DiskHealth.Check(d.Root, LogFromWorker));
                 ShowHealth(report);
                 _lastHealth = report; _report.Visible = true;
+                WorkshopLog.Add("Santé du disque", RepairPage.Describe(d) + (string.IsNullOrWhiteSpace(report.Model) ? "" : $" ({report.Model.Trim()})"),
+                    report.Suspicious ? "Santé non vérifiable : signes de faux disque" : report.VerdictText + (report.Percent.HasValue ? $" ({report.Percent} %)" : ""));
                 Log($"Santé de {d.Root} : {report.VerdictText}");
             }
             catch (Exception ex)
@@ -239,7 +241,15 @@ namespace MareyaUSBFix.UI
                 var token = _cts.Token;
                 var r = await Task.Run(() => CapacityTest.Run(d.Root, mode, progress, token, LogFromWorker));
                 ShowCapacity(r, mode);
-                if (!r.Cancelled) { _lastCap = r; _report.Visible = true; }
+                if (!r.Cancelled)
+                {
+                    _lastCap = r; _report.Visible = true;
+                    string test = mode == CapacityTestMode.Quick ? "Test rapide" : mode == CapacityTestMode.Full ? "Test complet" : "Test de vitesse";
+                    string res = r.BytesBad > 0
+                        ? "FAUX OU DÉFECTUEUX" + (r.EstimatedRealCapacity > 0 ? $" : capacité réelle ≈ {r.EstimatedRealCapacity / 1e9:0} Go" : "")
+                        : (mode == CapacityTestMode.Speed ? "Aucune erreur" : "Authentique") + $" · {r.WriteMBps:0} / {r.ReadMBps:0} Mo/s";
+                    WorkshopLog.Add(test, RepairPage.Describe(d), res);
+                }
             }
             catch (Exception ex)
             {
@@ -268,6 +278,8 @@ namespace MareyaUSBFix.UI
             {
                 Tile("Zones témoins", $"{r.Samples}", $"réparties sur {r.SpanTested / 1e9:0.0} Go");
                 Tile("Zones perdues", $"{r.BadSamples}", r.BadSamples > 0 ? "capacité fausse ou mémoire défaillante" : "aucune", r.BadSamples > 0 ? Theme.Danger : Theme.Success);
+                if (r.EstimatedRealCapacity > 0)
+                    Tile("Capacité réelle estimée", $"≈ {r.EstimatedRealCapacity / 1e9:0} Go", $"au lieu de {r.DriveSize / 1e9:0} Go annoncés", Theme.Danger);
             }
             else
             {
@@ -283,7 +295,8 @@ namespace MareyaUSBFix.UI
             ScrollToTop();
 
             if (r.Cancelled) _banner.Set(BannerKind.Warning, "Test arrêté", "Résultat partiel ci-dessous. Les fichiers de test ont été supprimés.");
-            else if (r.BytesBad > 0) _banner.Set(BannerKind.Danger, "FAUX OU DÉFECTUEUX : des données sont perdues", "N'y stockez rien d'important. Détails ci-dessous.");
+            else if (r.BytesBad > 0) _banner.Set(BannerKind.Danger, "FAUX OU DÉFECTUEUX : des données sont perdues",
+                r.EstimatedRealCapacity > 0 ? $"Capacité réelle estimée : environ {r.EstimatedRealCapacity / 1e9:0} Go au lieu de {r.DriveSize / 1e9:0} Go. N'y stockez rien d'important." : "N'y stockez rien d'important. Détails ci-dessous.");
             else if (mode == CapacityTestMode.Full) _banner.Set(BannerKind.Success, "AUTHENTIQUE : toute la mémoire testée est fiable", "Chaque octet écrit a été relu sans erreur.");
             else if (mode == CapacityTestMode.Quick) _banner.Set(BannerKind.Success, "AUTHENTIQUE selon le test rapide", $"Les {r.Samples} zones témoins, du début à la fin de l'espace libre, ont été relues sans erreur.");
             else _banner.Set(BannerKind.Success, "Aucune erreur sur l'échantillon testé", $"Écriture {r.WriteMBps:0.0} Mo/s · lecture {r.ReadMBps:0.0} Mo/s. Lancez le test d'authenticité pour prouver la capacité.");
@@ -312,6 +325,7 @@ namespace MareyaUSBFix.UI
                 string test = c.Mode == CapacityTestMode.Quick ? "Test rapide (zones témoins)" : c.Mode == CapacityTestMode.Full ? "Test complet" : "Test de vitesse";
                 rep.Row("Test effectué", test);
                 if (c.Mode == CapacityTestMode.Quick) rep.Row("Zones perdues", $"{c.BadSamples} sur {c.Samples}");
+                if (c.EstimatedRealCapacity > 0) rep.Row("Capacité réelle estimée", $"environ {c.EstimatedRealCapacity / 1e9:0} Go (au lieu de {c.DriveSize / 1e9:0} Go)");
                 else rep.Row("Données vérifiées", $"{c.BytesVerified / 1e9:0.00} Go").Row("Données perdues", $"{c.BytesBad / 1e6:0} Mo");
                 rep.Row("Vitesse d'écriture", $"{c.WriteMBps:0.0} Mo/s").Row("Vitesse de lecture", $"{c.ReadMBps:0.0} Mo/s");
                 if (bad) rep.Notes.Add("N'y stockez rien d'important : les fichiers peuvent disparaître sans prévenir.");

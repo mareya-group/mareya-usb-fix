@@ -118,6 +118,24 @@ capacité annoncée, testez la clé **vide**. Le test peut être long (≈ 1 h p
 
 **Test de vitesse (rapide)** : écrit et relit 256 Mo pour mesurer la vitesse réelle.
 
+## 6 bis. Effacement définitif (onglet « Effacement »)
+
+Pour revendre ou rendre une clé ou un disque sans laisser les anciens fichiers : choisissez le
+support, cliquez sur **« Effacer définitivement »** et tapez sa lettre pour confirmer. Le logiciel le
+formate, écrase tout son espace avec des données aléatoires (puis les relit si « vérifier » est coché)
+et le rend vide. Comptez environ 1 h pour 100 Go en USB 3 (le double avec la vérification). À la fin,
+**« Certificat d'effacement »** crée une attestation pour le client. Le disque de Windows et la clé
+d'où tourne le logiciel ne peuvent jamais être effacés.
+
+## 6 ter. Registre de l'atelier (onglet « Registre »)
+
+Chaque intervention s'y inscrit toute seule : désinfection, analyse, diagnostic, test, batterie,
+fiche PC, effacement (date, appareil, client si vous avez fait un rapport, résultat). Le fichier
+**« Registre atelier Mareya.csv »** est rangé à côté du logiciel : si vous le lancez depuis votre clé
+technicien, le registre voyage avec elle. « Ouvrir dans Excel » pour trier, filtrer ou imprimer.
+
+Quand une nouvelle version est publiée, un bouton **« Nouvelle version »** apparaît en haut à droite.
+
 ## 7. Batterie d'un ordinateur portable (onglet « Batterie »)
 
 Ouvrez l'onglet : la batterie est analysée en quelques secondes, sans rien modifier. Vous voyez sa

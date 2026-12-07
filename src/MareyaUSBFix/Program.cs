@@ -45,7 +45,8 @@ namespace MareyaUSBFix
                               || a.Equals("/health", StringComparison.OrdinalIgnoreCase)
                               || a.Equals("/captest", StringComparison.OrdinalIgnoreCase)
                               || a.Equals("/battery", StringComparison.OrdinalIgnoreCase)
-                              || a.Equals("/pcinfo", StringComparison.OrdinalIgnoreCase)))
+                              || a.Equals("/pcinfo", StringComparison.OrdinalIgnoreCase)
+                              || a.Equals("/wipe", StringComparison.OrdinalIgnoreCase)))
                 return RunCommandLine(args);
 
             Application.EnableVisualStyles();
@@ -93,6 +94,21 @@ namespace MareyaUSBFix
                 catch (Exception ex) { Log("Erreur : " + ex.Message); return -1; }
                 finally { if (!string.IsNullOrEmpty(logFile)) File.WriteAllLines(logFile, lines); }
                 return 0;
+            }
+
+            // MareyaUSBFix.exe /wipe E:\ [/noverify] : effacement définitif (tests automatiques)
+            int wi = Array.FindIndex(args, a => a.Equals("/wipe", StringComparison.OrdinalIgnoreCase));
+            if (wi >= 0 && wi + 1 < args.Length)
+            {
+                try
+                {
+                    var wr = SecureWipe.Run(args[wi + 1], "TESTCAP", !Flag("/noverify"), null, System.Threading.CancellationToken.None, Log);
+                    Log($"Effacement : {(wr.Success ? "RÉUSSI" : "ÉCHEC")} — {wr.BytesOverwritten / 1e6:0} Mo écrasés, vérifié : {wr.Verified}, erreurs : {wr.BytesBad}");
+                    Log("Certificat : " + string.Join(" | ", MareyaUSBFix.UI.WipePage.BuildCertificate(wr).Rows.Select(r => r.Key + " = " + r.Value)));
+                    return wr.Success ? 0 : 1;
+                }
+                catch (Exception ex) { Log("Erreur : " + ex.Message); return -1; }
+                finally { if (!string.IsNullOrEmpty(logFile)) File.WriteAllLines(logFile, lines); }
             }
 
             // MareyaUSBFix.exe /pcinfo : fiche technique de l'ordinateur

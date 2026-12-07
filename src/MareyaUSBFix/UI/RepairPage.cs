@@ -123,7 +123,11 @@ namespace MareyaUSBFix.UI
                 ShowFindings();
                 _lastReport = null;
                 if (!_findings.Any(f => f.Severity == Severity.Malicious))
-                    _lastReport = MakeReport(d, new List<Finding>(), 0, _findings.Count(f => f.Severity == Severity.Suspect));
+                {
+                    int sus = _findings.Count(f => f.Severity == Severity.Suspect);
+                    _lastReport = MakeReport(d, new List<Finding>(), 0, sus);
+                    WorkshopLog.Add("Analyse antivirus", Describe(d), "Aucun virus" + (sus > 0 ? $" ({sus} élément(s) à vérifier)" : ""));
+                }
             }
             catch (Exception ex)
             {
@@ -172,7 +176,12 @@ namespace MareyaUSBFix.UI
                 ShowFindings();
 
                 int left = _findings.Count(f => f.Severity == Severity.Malicious);
-                if (drive != null) _lastReport = MakeReport(drive, selected, left, 0);
+                if (drive != null)
+                {
+                    _lastReport = MakeReport(drive, selected, left, 0);
+                    int bad = selected.Count(f => f.Severity == Severity.Malicious);
+                    WorkshopLog.Add("Désinfection", Describe(drive), left == 0 ? $"{bad} élément(s) malveillant(s) retiré(s), fichiers récupérés" : $"{left} élément(s) non retiré(s)");
+                }
                 UpdateButtons();
                 if (left == 0)
                 {
@@ -241,6 +250,8 @@ namespace MareyaUSBFix.UI
                 _banner.Set(BannerKind.Warning, $"{doubt} élément(s) à vérifier.", "Ils ne sont pas cochés : cochez seulement ceux que vous ne reconnaissez pas.");
             UpdateButtons();
         }
+
+        internal static string Describe(DriveEntry d) => $"{d.Kind} {d.Letter} « {d.Name} » {d.Total / 1e9:0} Go";
 
         /// <summary>Rapport client après une analyse ou une désinfection.</summary>
         private static ClientReport MakeReport(DriveEntry d, List<Finding> removed, int left, int suspects)

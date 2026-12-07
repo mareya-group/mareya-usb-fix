@@ -231,6 +231,7 @@ namespace MareyaUSBFix.UI
                 {
                     report.Client = t1.Text.Trim();
                     report.ClientDevice = t2.Text.Trim();
+                    Core.WorkshopLog.SetClientOnLast(report.Client);
                 }
                 report.Time = DateTime.Now;
             }

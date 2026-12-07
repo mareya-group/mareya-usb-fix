@@ -1,0 +1,126 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+using MareyaUSBFix.Core;
+
+namespace MareyaUSBFix.UI
+{
+    /// <summary>Page « Registre » : historique de toutes les interventions de l'atelier.</summary>
+    public sealed class RegistryPage : UserControl
+    {
+        internal const string RegistryIcon = "";
+
+        private readonly TextBox _search = new TextBox { Width = 260, Font = Theme.Body };
+        private readonly ModernButton _excel = new ModernButton("Ouvrir dans Excel", ButtonKind.Secondary, Theme.Icons.Folder);
+        private readonly ModernButton _folder = new ModernButton("Dossier du registre", ButtonKind.Ghost, Theme.Icons.Folder);
+        private readonly Label _stats = new Label { AutoSize = true, Font = Theme.Bold, ForeColor = Theme.Text, BackColor = Color.White, Margin = new Padding(14, 10, 0, 0) };
+        private readonly ListView _list = new ListView
+        {
+            Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, GridLines = false, HeaderStyle = ColumnHeaderStyle.Nonclickable,
+            BorderStyle = BorderStyle.None, Font = Theme.Body, BackColor = Color.White
+        };
+        private readonly Label _empty = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Muted, Font = Theme.Body, BackColor = Color.White, Visible = false,
+            Text = "Aucune intervention pour l'instant.\nChaque désinfection, diagnostic, analyse de batterie, fiche PC et effacement s'inscrit ici automatiquement." };
+        private List<WorkshopEntry> _all = new List<WorkshopEntry>();
+
+        public RegistryPage()
+        {
+            Dock = DockStyle.Fill;
+            BackColor = Theme.Background;
+
+            var actions = new Card { Dock = DockStyle.Fill, Padding = new Padding(16, 14, 16, 14), Margin = new Padding(0, 0, 0, 14) };
+            var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Color.White };
+            var lbl = new Label { Text = "Rechercher :", AutoSize = true, Font = Theme.Bold, ForeColor = Theme.Text, BackColor = Color.White, Margin = new Padding(0, 12, 6, 0) };
+            _search.Margin = new Padding(0, 8, 12, 0);
+            flow.Controls.AddRange(new Control[] { lbl, _search, _excel, _folder, _stats });
+            actions.Controls.Add(flow);
+
+            var listCard = new Card { Dock = DockStyle.Fill, Title = "Interventions", Padding = new Padding(14, 46, 14, 12), Margin = new Padding(0) };
+            _list.Columns.Add("Date", 130);
+            _list.Columns.Add("Intervention", 150);
+            _list.Columns.Add("Appareil", 300);
+            _list.Columns.Add("Client", 140);
+            _list.Columns.Add("Résultat", 260);
+            listCard.Controls.Add(_list);
+            listCard.Controls.Add(_empty);
+
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Theme.Background };
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 80));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            layout.Controls.Add(actions, 0, 0);
+            layout.Controls.Add(listCard, 0, 1);
+            Controls.Add(layout);
+
+            _search.TextChanged += (s, e) => Fill();
+            _excel.Click += (s, e) =>
+            {
+                string p = WorkshopLog.FilePath;
+                if (!File.Exists(p)) { MessageBox.Show(FindForm(), "Le registre est encore vide.", "Registre", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+                try { Process.Start(new ProcessStartInfo(p) { UseShellExecute = true }); }
+                catch { MessageBox.Show(FindForm(), "Aucun logiciel pour ouvrir un fichier CSV (Excel). Le fichier est ici :\n" + p, "Registre", MessageBoxButtons.OK, MessageBoxIcon.Information); }
+            };
+            _folder.Click += (s, e) =>
+            {
+                string p = WorkshopLog.FilePath;
+                try { Process.Start(new ProcessStartInfo("explorer.exe", File.Exists(p) ? $"/select,\"{p}\"" : $"\"{Path.GetDirectoryName(p)}\"") { UseShellExecute = true }); } catch { }
+            };
+            _list.Resize += (s, e) => FitColumns();
+        }
+
+        public void Reload()
+        {
+            _all = WorkshopLog.Read();
+            Fill();
+        }
+
+        private void Fill()
+        {
+            string q = _search.Text.Trim();
+            var rows = string.IsNullOrEmpty(q) ? _all
+                : _all.Where(e => new[] { e.Type, e.Device, e.Client, e.Result, e.Computer }.Any(x => (x ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
+            _list.BeginUpdate();
+            _list.Items.Clear();
+            foreach (var e in rows.Take(2000))
+            {
+                var it = new ListViewItem(e.Date == default(DateTime) ? "" : e.Date.ToString("dd/MM/yyyy HH:mm"));
+                it.SubItems.Add(e.Type); it.SubItems.Add(e.Device); it.SubItems.Add(e.Client); it.SubItems.Add(e.Result);
+                string r = (e.Result ?? "").ToLowerInvariant();
+                if (r.Contains("faux") || r.Contains("erreur") || r.Contains("remplacer") || r.Contains("verrou") || r.Contains("défaut")) it.ForeColor = Theme.Danger;
+                _list.Items.Add(it);
+            }
+            _list.EndUpdate();
+            _empty.Visible = _all.Count == 0;
+            _list.Visible = _all.Count > 0;
+            var month = _all.Count(e => e.Date.Year == DateTime.Now.Year && e.Date.Month == DateTime.Now.Month);
+            _stats.Text = _all.Count == 0 ? "" : $"{month} intervention{(month > 1 ? "s" : "")} ce mois · {_all.Count} au total";
+            FitColumns();
+        }
+
+        private void FitColumns()
+        {
+            if (_list.Columns.Count < 5) return;
+            int w = _list.ClientSize.Width - 130 - 150 - 140 - 4;
+            if (w < 300) return;
+            _list.Columns[2].Width = (int)(w * 0.52);
+            _list.Columns[4].Width = w - _list.Columns[2].Width;
+        }
+
+        internal void LoadDemo()
+        {
+            var d = DateTime.Now;
+            _all = new List<WorkshopEntry>
+            {
+                new WorkshopEntry { Date = d.AddMinutes(-10), Type = "Effacement", Device = "Clé USB E: « KINGSTON » 64 Go", Client = "Mamadou Diallo", Result = "Effacé (61,7 Go écrasés, vérifié)" },
+                new WorkshopEntry { Date = d.AddHours(-2), Type = "Fiche PC", Device = "Dell Wyse 5470 n° 3976JW2", Result = "Celeron N4000 · 8 Go · SSD NVMe 256 Go · batterie 66 %" },
+                new WorkshopEntry { Date = d.AddHours(-3), Type = "Batterie", Device = "HP EliteBook 840 G5", Client = "Aïssatou Bah", Result = "56 % : à remplacer" },
+                new WorkshopEntry { Date = d.AddHours(-26), Type = "Test rapide", Device = "Disque externe USB (SSD) E: 1024 Go", Result = "FAUX : capacité réelle ≈ 64 Go" },
+                new WorkshopEntry { Date = d.AddHours(-27), Type = "Désinfection", Device = "Clé USB F: « DOCS » 16 Go", Client = "Imprimerie Kaloum", Result = "12 éléments retirés, fichiers récupérés" },
+            };
+            Fill();
+        }
+    }
+}
