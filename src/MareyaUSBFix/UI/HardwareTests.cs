@@ -364,4 +364,88 @@ namespace MareyaUSBFix.UI
                  : a == DialogResult.No ? new TestResult { Ok = false, Value = "Pas d'image ou image floue" } : null;
         }
     }
+
+    // =====================================================================================
+    // Test d'endurance : processeur à 100 %, mémoire testée, fréquence et température suivies
+    // =====================================================================================
+    public sealed class StressTestForm : Form
+    {
+        private readonly RadioButton _r2 = new RadioButton { Text = "2 min (contrôle rapide)", AutoSize = true };
+        private readonly RadioButton _r5 = new RadioButton { Text = "5 min (conseillé)", AutoSize = true, Checked = true };
+        private readonly RadioButton _r15 = new RadioButton { Text = "15 min (PC qui chauffe ou plante)", AutoSize = true };
+        private readonly ModernButton _start = new ModernButton("Lancer le test", ButtonKind.Primary, Theme.Icons.Speed);
+        private readonly ModernButton _stop = new ModernButton("Arrêter", ButtonKind.Secondary, Theme.Icons.Stop) { Visible = false };
+        private readonly SlimProgress _bar = new SlimProgress { Width = 560, Visible = false };
+        private readonly Label _live = new Label { AutoSize = true, Font = Theme.Bold, ForeColor = Theme.Text, MaximumSize = new Size(560, 0) };
+        private readonly Label _result = new Label { AutoSize = true, ForeColor = Theme.Muted, MaximumSize = new Size(560, 0) };
+        private System.Threading.CancellationTokenSource _cts;
+        public TestResult Cpu { get; private set; }
+        public TestResult Ram { get; private set; }
+
+        public StressTestForm()
+        {
+            Text = "Test d'endurance";
+            StartPosition = FormStartPosition.CenterParent;
+            ClientSize = new Size(610, 420);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false; MinimizeBox = false;
+            BackColor = Color.White; Font = Theme.Body; Icon = Theme.AppIcon;
+
+            Controls.Add(new Label
+            {
+                Text = "Le processeur tourne à 100 % sur tous ses cœurs et une grande partie de la mémoire est testée. " +
+                       "Le logiciel vérifie que les calculs restent justes et que le processeur ne ralentit pas en chauffant.\n" +
+                       "Branchez le chargeur et fermez les autres programmes. L'ordinateur va chauffer et ventiler : c'est normal.",
+                Location = new Point(24, 16), MaximumSize = new Size(560, 0), AutoSize = true, ForeColor = Theme.Muted
+            });
+            _r2.Location = new Point(24, 98); _r5.Location = new Point(24, 124); _r15.Location = new Point(24, 150);
+            _start.Location = new Point(24, 190); _stop.Location = new Point(24, 190);
+            _bar.Location = new Point(24, 246);
+            _live.Location = new Point(24, 262);
+            _result.Location = new Point(24, 300);
+            Controls.AddRange(new Control[] { _r2, _r5, _r15, _start, _stop, _bar, _live, _result });
+
+            _start.Click += async (s, e) => await RunAsync();
+            _stop.Click += (s, e) => _cts?.Cancel();
+            FormClosing += (s, e) => _cts?.Cancel();
+        }
+
+        private async System.Threading.Tasks.Task RunAsync()
+        {
+            var duration = TimeSpan.FromMinutes(_r2.Checked ? 2 : _r15.Checked ? 15 : 5);
+            _cts = new System.Threading.CancellationTokenSource();
+            _start.Visible = false; _stop.Visible = true; _r2.Enabled = _r5.Enabled = _r15.Enabled = false;
+            _bar.Visible = true; _bar.Value = 0; _result.Text = "";
+            var prog = new Progress<Core.StressProgress>(p =>
+            {
+                _bar.Value = (int)Math.Min(1000, p.Elapsed.TotalSeconds * 1000 / Math.Max(1, p.Total.TotalSeconds));
+                var rest = p.Total - p.Elapsed; if (rest < TimeSpan.Zero) rest = TimeSpan.Zero;
+                _live.Text = $"Reste {(int)rest.TotalMinutes}:{rest.Seconds:00}"
+                    + (p.PerfPercent > 0 ? $"   ·   Vitesse du processeur : {p.PerfPercent:0} %" : "")
+                    + (p.TemperatureC.HasValue ? $"   ·   {p.TemperatureC} °C" : "")
+                    + (p.RamTestedMB > 0 ? $"   ·   {p.RamTestedMB} Mo de RAM testés" : "")
+                    + (p.CpuErrors + p.RamErrors > 0 ? $"\nERREURS : {p.CpuErrors} de calcul, {p.RamErrors} de mémoire" : "");
+                _live.ForeColor = p.CpuErrors + p.RamErrors > 0 ? Theme.Danger : Theme.Text;
+            });
+            Core.StressResult r = null;
+            try { r = await System.Threading.Tasks.Task.Run(() => Core.StressTest.Run(duration, prog, _cts.Token)); }
+            catch (Exception ex) { _result.Text = "Test impossible : " + ex.Message; }
+            if (IsDisposed) return;
+            _stop.Visible = false; _start.Visible = true; _start.Text = "Relancer"; _r2.Enabled = _r5.Enabled = _r15.Enabled = true;
+            if (r == null) return;
+            if (r.Cancelled && r.Duration.TotalSeconds < 60) { _result.Text = "Test arrêté trop tôt : pas de résultat."; return; }
+            _bar.Value = 1000;
+            _result.ForeColor = r.Unstable ? Theme.Danger : r.Throttles ? Theme.Warning : Theme.Success;
+            _result.Font = Theme.Bold;
+            _result.Text = r.Verdict + $" ({(int)r.Duration.TotalMinutes} min)\n" + r.Detail;
+            Cpu = new TestResult
+            {
+                Ok = !r.Unstable && !r.Throttles,
+                Value = r.Verdict + $" ({(int)Math.Round(r.Duration.TotalMinutes)} min)" + (r.PerfStart > 1 ? $", vitesse {r.PerfStart:0} % → {r.PerfEnd:0} %" : "") + (r.MaxTemperatureC.HasValue ? $", max {r.MaxTemperatureC} °C" : "")
+            };
+            if (r.RamTestedMB > 0)
+                Ram = new TestResult { Ok = r.RamErrors == 0, Value = r.RamErrors == 0 ? $"{r.RamTestedMB} Mo testés sans erreur" : $"{r.RamErrors} erreur(s) sur {r.RamTestedMB} Mo : barrette à vérifier" };
+            Core.WorkshopLog.Add("Endurance", Environment.MachineName, Cpu.Value + (Ram != null ? " · RAM : " + Ram.Value : ""));
+        }
+    }
 }

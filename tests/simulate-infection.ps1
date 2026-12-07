@@ -296,6 +296,13 @@ Check (Select-String -Path $pcLog -Pattern '^Windows : Windows' -Quiet) "version
 Check (Select-String -Path $pcLog -Pattern '^Contrôle Pilotes : ' -Quiet) "contrôle des pilotes fait"
 Check (Select-String -Path $pcLog -Pattern '^Contrôle Verrou entreprise : ' -Quiet) "contrôle du verrou entreprise fait"
 
+Write-Host "== Endurance (40 s)"
+$stLog = Join-Path $backing "..\stress.log"
+$p = Start-Process $Exe -ArgumentList "/stress", "40", "/log", "`"$stLog`"" -Wait -PassThru
+Get-Content $stLog | ForEach-Object { Write-Host "    $_" }
+Check ($p.ExitCode -eq 0) "endurance : aucune erreur de calcul ni de mémoire (code $($p.ExitCode))"
+Check (Select-String -Path $stLog -Pattern 'Mo réservés pour le test' -Quiet) "endurance : mémoire testée"
+
 Write-Host "== Batterie"
 $batLog = Join-Path $backing "..\battery.log"
 $p = Start-Process $Exe -ArgumentList "/battery", "/log", "`"$batLog`"" -Wait -PassThru

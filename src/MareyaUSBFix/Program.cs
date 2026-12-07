@@ -46,7 +46,8 @@ namespace MareyaUSBFix
                               || a.Equals("/captest", StringComparison.OrdinalIgnoreCase)
                               || a.Equals("/battery", StringComparison.OrdinalIgnoreCase)
                               || a.Equals("/pcinfo", StringComparison.OrdinalIgnoreCase)
-                              || a.Equals("/wipe", StringComparison.OrdinalIgnoreCase)))
+                              || a.Equals("/wipe", StringComparison.OrdinalIgnoreCase)
+                              || a.Equals("/stress", StringComparison.OrdinalIgnoreCase)))
                 return RunCommandLine(args);
 
             Application.EnableVisualStyles();
@@ -96,6 +97,21 @@ namespace MareyaUSBFix
                 return 0;
             }
 
+            // MareyaUSBFix.exe /stress 60 : test d'endurance (durée en secondes)
+            int si = Array.FindIndex(args, a => a.Equals("/stress", StringComparison.OrdinalIgnoreCase));
+            if (si >= 0)
+            {
+                try
+                {
+                    int sec = si + 1 < args.Length && int.TryParse(args[si + 1], out int v) ? v : 60;
+                    var sr = StressTest.Run(TimeSpan.FromSeconds(sec), null, System.Threading.CancellationToken.None, Log);
+                    Log($"Endurance : {sr.Verdict} | erreurs calcul {sr.CpuErrors}, mémoire {sr.RamErrors} sur {sr.RamTestedMB} Mo | vitesse {sr.PerfStart:0} → {sr.PerfEnd:0} % | temp. {sr.MaxTemperatureC?.ToString() ?? "?"}");
+                    return sr.Unstable ? 1 : 0;
+                }
+                catch (Exception ex) { Log("Erreur : " + ex.Message); return -1; }
+                finally { if (!string.IsNullOrEmpty(logFile)) File.WriteAllLines(logFile, lines); }
+            }
+
             // MareyaUSBFix.exe /wipe E:\ [/noverify] : effacement définitif (tests automatiques)
             int wi = Array.FindIndex(args, a => a.Equals("/wipe", StringComparison.OrdinalIgnoreCase));
             if (wi >= 0 && wi + 1 < args.Length)
@@ -118,7 +134,7 @@ namespace MareyaUSBFix
                 {
                     var pc = PcInfo.Read(Log);
                     Log("Ordinateur : " + pc.Title + (pc.SerialNumber != null ? " (n° " + pc.SerialNumber + ")" : ""));
-                    Log("Processeur : " + pc.CpuText);
+                    Log("Processeur : " + pc.CpuText); Log("Génération : " + pc.CpuGeneration);
                     Log("Mémoire : " + pc.RamText);
                     foreach (var d in pc.Disks) Log("Disque : " + d);
                     Log("Santé du disque : " + pc.SystemDiskHealth);

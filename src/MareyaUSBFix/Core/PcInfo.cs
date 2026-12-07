@@ -44,6 +44,49 @@ namespace MareyaUSBFix.Core
         public string CpuText => string.IsNullOrWhiteSpace(Cpu) ? null
             : Cpu + (Cores > 0 ? $" ({Cores} cœurs" + (Threads > Cores ? $", {Threads} threads)" : ")") : "");
 
+        /// <summary>« 8e génération (2017) », « Ryzen série 5000 (2021) »… d'après le nom du processeur.</summary>
+        public string CpuGeneration => Generation(Cpu);
+
+        /// <summary>Cartes graphiques détaillées : nom, mémoire vidéo, intégrée ou dédiée.</summary>
+        public List<GpuInfo> GpuDetails { get; } = new List<GpuInfo>();
+
+        public static string Generation(string cpu)
+        {
+            if (string.IsNullOrWhiteSpace(cpu)) return null;
+            string c = cpu.Replace("(R)", "").Replace("(TM)", "");
+            var m = System.Text.RegularExpressions.Regex.Match(c, @"Core\s*Ultra\s*[3579]\s*(\d)(\d{2})", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (m.Success) return m.Groups[1].Value == "1" ? "Core Ultra série 1 (2023)" : $"Core Ultra série {m.Groups[1].Value} (2024)";
+            m = System.Text.RegularExpressions.Regex.Match(c, @"\bi[3579]-(\d{3,5})", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (m.Success)
+            {
+                string d = m.Groups[1].Value; int gen;
+                if (d.Length == 3) gen = 1;
+                else if (d.Length == 5 || (d.Length == 4 && d[0] == '1')) gen = int.Parse(d.Substring(0, 2));
+                else gen = d[0] - '0';
+                int[] year = { 0, 2010, 2011, 2012, 2013, 2015, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023 };
+                return gen >= 1 && gen <= 14 ? $"{gen}{(gen == 1 ? "re" : "e")} génération ({year[gen]})" : null;
+            }
+            m = System.Text.RegularExpressions.Regex.Match(c, @"Ryzen\s*(?:AI\s*)?[3579]\s*(?:PRO\s*)?(\d)(\d{3})", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (m.Success)
+            {
+                int s = m.Groups[1].Value[0] - '0';
+                int[] year = { 0, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025 };
+                return s >= 1 && s <= 9 ? $"Ryzen série {s}000 ({year[s]})" : null;
+            }
+            if (System.Text.RegularExpressions.Regex.IsMatch(c, @"Ryzen\s*AI", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return "Ryzen AI (2024)";
+            m = System.Text.RegularExpressions.Regex.Match(c, @"\b(N\d{3,4})\b");
+            if (m.Success)
+            {
+                string n = m.Groups[1].Value.ToUpperInvariant();
+                if (n == "N100" || n == "N200" || n == "N300" || n == "N305") return "Alder Lake-N (2023)";
+                if (n == "N4500" || n == "N5100" || n == "N6000" || n == "N4505" || n == "N5105") return "Jasper Lake (2021)";
+                if (n == "N4000" || n == "N4020" || n == "N4100" || n == "N5000" || n == "N5030" || n == "N4120") return "Gemini Lake (2017)";
+                if (n == "N3350" || n == "N3450" || n == "N4200") return "Apollo Lake (2016)";
+                if (n.StartsWith("N2") || n.StartsWith("N35") || n.StartsWith("N37")) return "Bay Trail / Braswell (2014)";
+            }
+            return null;
+        }
+
         public static PcInfo Read(Action<string> log = null)
         {
             log = log ?? (_ => { });
@@ -118,14 +161,20 @@ namespace MareyaUSBFix.Core
             });
             Try("Carte graphique", () =>
             {
-                foreach (var o in Query("SELECT Name, CurrentHorizontalResolution, CurrentVerticalResolution FROM Win32_VideoController"))
+                foreach (var o in Query("SELECT Name, AdapterRAM, DriverVersion, CurrentHorizontalResolution, CurrentVerticalResolution FROM Win32_VideoController"))
                 {
                     string n = S(o, "Name");
                     if (string.IsNullOrWhiteSpace(n) || n.IndexOf("Basic Display", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Remote", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                    pc.Gpus.Add(n.Replace("(R)", "").Replace("(TM)", "").Trim());
+                    var g = new GpuInfo { Name = n.Replace("(R)", "").Replace("(TM)", "").Trim(), Driver = S(o, "DriverVersion") };
+                    // AdapterRAM plafonne à 4 Go : la vraie taille est dans le registre du pilote
+                    long wmiRam = Convert.ToInt64(o["AdapterRAM"] ?? 0L) & 0xFFFFFFFFL;
+                    g.VramBytes = Math.Max(wmiRam, GpuInfo.RegistryVram(n));
+                    pc.GpuDetails.Add(g);
                     int w = Convert.ToInt32(o["CurrentHorizontalResolution"] ?? 0), hgt = Convert.ToInt32(o["CurrentVerticalResolution"] ?? 0);
                     if (w > 0 && hgt > 0 && pc.Resolution == null) pc.Resolution = $"{w} × {hgt}";
                 }
+                GpuInfo.ReadNvidiaSmi(pc.GpuDetails, log);
+                foreach (var g in pc.GpuDetails) pc.Gpus.Add(g.Text);
             });
             Try("Windows", () =>
             {
@@ -235,6 +284,105 @@ namespace MareyaUSBFix.Core
             int near = std.OrderBy(x => Math.Abs(x - gb)).First();
             double v = Math.Abs(near - gb) / near < 0.08 ? near : Math.Round(gb);
             return v >= 1000 ? $"{v / 1000:0.#} To" : $"{v:0} Go";
+        }
+    }
+
+    /// <summary>Une carte graphique : intégrée au processeur (mémoire partagée) ou dédiée (NVIDIA, AMD Radeon RX…).</summary>
+    public sealed class GpuInfo
+    {
+        public string Name { get; set; }
+        public long VramBytes { get; set; }
+        public string Driver { get; set; }
+        public int? TemperatureC { get; set; }
+
+        public bool Dedicated
+        {
+            get
+            {
+                string n = (Name ?? "").ToUpperInvariant();
+                if (n.Contains("NVIDIA") || n.Contains("GEFORCE") || n.Contains("QUADRO") || n.Contains("RTX") || n.Contains("GTX")) return true;
+                if (n.Contains("RADEON") && (n.Contains(" RX ") || n.Contains("RX ") || n.Contains(" PRO W") || n.Contains(" R7 M") || n.Contains(" R5 M") || n.Contains("FIREPRO"))) return true;
+                if (n.Contains("INTEL") && n.Contains("ARC") && !n.Contains("GRAPHICS")) return true;
+                return false;
+            }
+        }
+
+        public string Text
+        {
+            get
+            {
+                string mem = VramBytes >= 512L * 1024 * 1024
+                    ? $"{Math.Round(VramBytes / 1073741824.0 * 2) / 2:0.#} Go"
+                    : null;
+                if (Dedicated) return Name + (mem != null ? $" — {mem} de mémoire vidéo" : "") + " (carte dédiée)";
+                return Name + " (intégrée, mémoire partagée)";
+            }
+        }
+
+        /// <summary>Mémoire vidéo réelle d'après la clé du pilote (HardwareInformation.qwMemorySize / MemorySize).</summary>
+        public static long RegistryVram(string adapterName)
+        {
+            long best = 0;
+            try
+            {
+                using (var hklm = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Registry64))
+                using (var cls = hklm.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"))
+                {
+                    if (cls == null) return 0;
+                    foreach (var sub in cls.GetSubKeyNames())
+                    {
+                        if (sub.Length != 4) continue;
+                        using (var k = cls.OpenSubKey(sub))
+                        {
+                            string desc = k?.GetValue("DriverDesc") as string;
+                            if (desc == null || !string.Equals(desc.Trim(), adapterName.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+                            object q = k.GetValue("HardwareInformation.qwMemorySize");
+                            object d = k.GetValue("HardwareInformation.MemorySize");
+                            long v = 0;
+                            if (q is long l) v = l;
+                            else if (q is byte[] qb && qb.Length >= 8) v = BitConverter.ToInt64(qb, 0);
+                            else if (d is int i) v = (uint)i;
+                            else if (d is byte[] db && db.Length >= 4) v = BitConverter.ToUInt32(db, 0);
+                            best = Math.Max(best, v);
+                        }
+                    }
+                }
+            }
+            catch { }
+            return best;
+        }
+
+        /// <summary>Cartes NVIDIA : nvidia-smi (installé avec le pilote) donne la mémoire exacte et la température.</summary>
+        public static void ReadNvidiaSmi(List<GpuInfo> gpus, Action<string> log)
+        {
+            if (!gpus.Any(g => (g.Name ?? "").IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) >= 0)) return;
+            string[] paths =
+            {
+                System.IO.Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe"),
+                System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"NVIDIA Corporation\NVSMI\nvidia-smi.exe")
+            };
+            string exe = paths.FirstOrDefault(System.IO.File.Exists);
+            if (exe == null) return;
+            try
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo(exe, "--query-gpu=name,memory.total,temperature.gpu --format=csv,noheader,nounits")
+                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+                using (var p = System.Diagnostics.Process.Start(psi))
+                {
+                    string output = p.StandardOutput.ReadToEnd();
+                    p.WaitForExit(8000);
+                    foreach (var line in output.Split('\n'))
+                    {
+                        var f = line.Split(',').Select(x => x.Trim()).ToArray();
+                        if (f.Length < 3) continue;
+                        var g = gpus.FirstOrDefault(x => (x.Name ?? "").IndexOf(f[0].Replace("NVIDIA ", ""), StringComparison.OrdinalIgnoreCase) >= 0);
+                        if (g == null) continue;
+                        if (long.TryParse(f[1], out long mib) && mib > 0) g.VramBytes = mib * 1024 * 1024;
+                        if (int.TryParse(f[2], out int t)) g.TemperatureC = t;
+                    }
+                }
+            }
+            catch (Exception ex) { log?.Invoke("nvidia-smi : " + ex.Message); }
         }
     }
 }

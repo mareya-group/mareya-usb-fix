@@ -21,7 +21,7 @@ namespace MareyaUSBFix.UI
         private PcInfo _last;
         private List<CheckItem> _checks = new List<CheckItem>();
         private readonly Dictionary<string, TestResult> _tests = new Dictionary<string, TestResult>();
-        private static readonly string[] TestOrder = { "Clavier", "Écran", "Son", "Micro", "Webcam" };
+        private static readonly string[] TestOrder = { "Endurance", "Mémoire (RAM)", "Clavier", "Écran", "Son", "Micro", "Webcam" };
 
         public bool Busy { get; private set; }
         /// <summary>Clic sur la tuile Batterie : ouvrir l'onglet Batterie pour le détail.</summary>
@@ -46,9 +46,11 @@ namespace MareyaUSBFix.UI
             var tLabel = new Label { Text = "Tests guidés :", AutoSize = true, Font = Theme.Bold, ForeColor = Theme.Text, Margin = new Padding(0, 10, 8, 0) };
             var bKey = new ModernButton("Clavier", ButtonKind.Secondary, "\uE765");
             var bScreen = new ModernButton("Écran", ButtonKind.Secondary, "\uE7F4");
-            var bSound = new ModernButton("Son et micro", ButtonKind.Secondary, "\uE767");
+            var bSound = new ModernButton("Son", ButtonKind.Secondary, "\uE767");
+            var bStress = new ModernButton("Endurance", ButtonKind.Secondary, Theme.Icons.Speed);
             var bCam = new ModernButton("Webcam", ButtonKind.Secondary, "\uE722");
-            tflow.Controls.AddRange(new Control[] { tLabel, bKey, bScreen, bSound, bCam });
+            tflow.Controls.AddRange(new Control[] { tLabel, bStress, bKey, bScreen, bSound, bCam });
+            bStress.Click += (s, e) => { using (var f = new StressTestForm()) { f.ShowDialog(FindForm()); if (f.Cpu != null) { SetTest("Endurance", f.Cpu); if (f.Ram != null) SetTest("Mémoire (RAM)", f.Ram); } } };
             tests.Controls.Add(tflow);
             bKey.Click += (s, e) => { using (var f = new KeyboardTestForm()) { f.ShowDialog(FindForm()); if (f.Result != null) SetTest("Clavier", f.Result); } };
             bScreen.Click += (s, e) => { using (var f = new ScreenTestForm()) { f.ShowDialog(FindForm()); if (f.Result != null) SetTest("Écran", f.Result); } };
@@ -127,7 +129,7 @@ namespace MareyaUSBFix.UI
             }
             int wide = 2 * 196 + 12;
             Tile("Ordinateur", pc.Title, pc.SerialNumber != null ? "N° de série " + pc.SerialNumber : "", null, wide);
-            Tile("Processeur", pc.Cpu, pc.Cores > 0 ? $"{pc.Cores} cœurs, {pc.Threads} threads" : "", null, wide);
+            Tile("Processeur", pc.Cpu, string.Join(" · ", new[] { pc.CpuGeneration, pc.Cores > 0 ? $"{pc.Cores} cœurs, {pc.Threads} threads" : null }.Where(x => !string.IsNullOrEmpty(x))), null, wide);
             Tile("Mémoire (RAM)", pc.RamBytes > 0 ? $"{Math.Round(pc.RamBytes / 1073741824.0)} Go" : null,
                  string.Join(" · ", new[] { pc.RamType, pc.RamSpeed > 0 ? pc.RamSpeed + " MHz" : null, pc.RamSlots > 0 ? $"{pc.RamModules}/{pc.RamSlots} emplacements" : null }.Where(x => x != null)));
             Tile("Santé du disque", pc.SystemDiskPercent.HasValue ? $"{pc.SystemDiskPercent} %" : pc.SystemDiskHealth, "",
@@ -141,7 +143,14 @@ namespace MareyaUSBFix.UI
                 bt.Cursor = Cursors.Hand;
                 bt.Click += (s, e) => OpenBattery?.Invoke();
             }
-            foreach (var g in pc.Gpus) Tile("Carte graphique", g, "", null, wide);
+            if (pc.GpuDetails.Count > 0)
+                foreach (var g in pc.GpuDetails)
+                {
+                    string mem = g.VramBytes >= 512L * 1024 * 1024 ? $"{Math.Round(g.VramBytes / 1073741824.0 * 2) / 2:0.#} Go de mémoire vidéo" : null;
+                    string hint = g.Dedicated ? string.Join(" · ", new[] { "carte dédiée", mem, g.TemperatureC.HasValue ? $"{g.TemperatureC} °C" : null }.Where(x => x != null)) : "intégrée au processeur";
+                    Tile("Carte graphique", g.Name, hint, g.Dedicated ? Theme.Primary : (Color?)null, wide);
+                }
+            else foreach (var g in pc.Gpus) Tile("Carte graphique", g, "", null, wide);
             Tile("Écran", pc.Resolution, "résolution actuelle");
             {
                 string win = pc.WindowsName ?? pc.Windows ?? "", ver = pc.WindowsBuild != null ? "build " + pc.WindowsBuild : "";
@@ -190,6 +199,7 @@ namespace MareyaUSBFix.UI
                 Tone = ReportTone.Info
             };
             rep.Row("Processeur", pc.CpuText)
+               .Row("Génération", pc.CpuGeneration)
                .Row("Mémoire (RAM)", pc.RamText);
             foreach (var d in pc.Disks) rep.Row("Stockage", d.Split(new[] { "  (" }, StringSplitOptions.None)[0]);
             rep.Row("Santé du disque", pc.SystemDiskHealth)
@@ -241,7 +251,9 @@ namespace MareyaUSBFix.UI
                 Windows = "Windows 11 Professionnel 24H2 (64 bits) — build 26100.2605", WindowsName = "Windows 11 Professionnel 24H2", WindowsBuild = "26100.2605", Activated = true
             };
             pc.Disks.Add("SSD NVMe 256 Go  (SAMSUNG MZVLB256HAHQ)");
-            pc.Gpus.Add("Intel UHD Graphics 620");
+            pc.GpuDetails.Add(new GpuInfo { Name = "Intel UHD Graphics 620" });
+            pc.GpuDetails.Add(new GpuInfo { Name = "NVIDIA GeForce MX150", VramBytes = 2L * 1073741824, TemperatureC = 41 });
+            foreach (var g in pc.GpuDetails) pc.Gpus.Add(g.Text);
             var b = new BatteryReport { ComputerModel = pc.Title };
             b.Batteries.Add(new BatteryInfo { Name = "HSTNN-DB8K", DesignCapacity = 50000, FullChargeCapacity = 44100 });
             pc.Battery = b;
@@ -261,6 +273,8 @@ namespace MareyaUSBFix.UI
 
         internal static Dictionary<string, TestResult> DemoTests() => new Dictionary<string, TestResult>
         {
+            ["Endurance"] = new TestResult { Ok = true, Value = "Stable sous charge (5 min), vitesse 112 % → 108 %, max 78 °C" },
+            ["Mémoire (RAM)"] = new TestResult { Ok = true, Value = "9 600 Mo testés sans erreur" },
             ["Clavier"] = new TestResult { Ok = true, Value = "Toutes les touches OK" },
             ["Écran"] = new TestResult { Ok = true, Value = "Aucun défaut (pixels, taches, lignes)" },
             ["Son"] = new TestResult { Ok = true, Value = "Haut-parleurs gauche et droit OK" },
