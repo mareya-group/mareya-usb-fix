@@ -168,9 +168,14 @@ namespace MareyaUSBFix.UI
             _gauge.Set(report.Percent, report.Percent.HasValue ? HealthScore.Label(report.Percent.Value) : "inconnue");
             _gaugeTitle.Text = report.Percent.HasValue ? $"Santé du disque : {report.Percent} %" : "Santé du disque : inconnue";
             _gaugeTitle.ForeColor = HealthGauge.ColorFor(report.Percent);
+            bool emmc = (_drive?.Kind ?? "").IndexOf("eMMC", StringComparison.OrdinalIgnoreCase) >= 0
+                        || (_drive?.Kind ?? "").IndexOf("SD", StringComparison.Ordinal) >= 0;
             _gaugeText.Text = !report.Percent.HasValue
-                ? "Ce disque ne transmet pas assez de mesures pour calculer un pourcentage (fréquent pour les clés USB). " +
-                  "Le test d'authenticité vérifie, lui, la mémoire elle-même."
+                ? (emmc
+                    ? "Les mémoires eMMC et les cartes SD ne transmettent pas leur usure à Windows : aucun logiciel ne peut la lire. " +
+                      "Faites le « Test rapide » : il vérifie la mémoire elle-même en quelques minutes."
+                    : "Ce disque ne transmet pas assez de mesures pour calculer un pourcentage (fréquent pour les clés USB et les boîtiers externes). " +
+                      "Le « Test rapide » vérifie, lui, la mémoire elle-même.")
                 : report.PercentBreakdown.Count == 0
                     ? "Aucune retenue : toutes les mesures disponibles sont bonnes.\n\nLe pourcentage tient compte de l'usure (SSD), " +
                       "des secteurs défectueux, des erreurs et de la température."
@@ -186,7 +191,10 @@ namespace MareyaUSBFix.UI
             }
             switch (report.Verdict)
             {
-                case HealthVerdict.Good: _banner.Set(BannerKind.Success, "Santé : bon état" + (report.Percent.HasValue ? $" ({report.Percent} %)" : ""), "Aucun signe de panne n'a été détecté."); break;
+                case HealthVerdict.Good:
+                    if (report.Percent.HasValue) _banner.Set(BannerKind.Success, $"Santé : bon état ({report.Percent} %)", "Aucun signe de panne n'a été détecté.");
+                    else _banner.Set(BannerKind.Info, "Aucune panne signalée (mesure limitée)", "Windows dit que le disque répond, mais il ne donne pas son usure. Faites le « Test rapide » pour vérifier la mémoire.");
+                    break;
                 case HealthVerdict.Warning: _banner.Set(BannerKind.Warning, "Santé : à surveiller" + (report.Percent.HasValue ? $" ({report.Percent} %)" : ""), "Faites des sauvegardes régulières. Détails ci-dessous."); break;
                 case HealthVerdict.Critical: _banner.Set(BannerKind.Danger, "Risque de panne : sauvegardez vos données au plus vite" + (report.Percent.HasValue ? $" ({report.Percent} %)" : ""), "Détails ci-dessous."); break;
                 default: _banner.Set(BannerKind.Neutral, "État inconnu", "Ce disque ne transmet pas ses informations de santé (fréquent pour les clés USB)."); break;

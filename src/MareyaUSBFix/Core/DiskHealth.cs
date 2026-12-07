@@ -85,6 +85,9 @@ namespace MareyaUSBFix.Core
             Safe(() => ReadStorageApi(index, report), "API de stockage", log);
             // 3. SMART brut (complète ou remplace)
             Safe(() => ReadSmart(pnp, report), "SMART", log);
+            // 4. SSD NVMe : journal de santé lu directement (usure, heures, erreurs) si Windows n'a pas donné l'usure
+            if (!report.Inputs.Wear.HasValue && !string.Equals(report.Bus, "USB", StringComparison.OrdinalIgnoreCase))
+                Safe(() => ApplyNvme(NvmeHealth.Read(index, log), report), "NVMe", log);
 
             report.Add("Modèle", report.Model ?? "?");
             bool serialBad = !string.IsNullOrEmpty(report.Serial) && !SerialLooksValid(report.Serial);
@@ -189,6 +192,32 @@ namespace MareyaUSBFix.Core
             string m = (model ?? "").ToUpperInvariant();
             string[] marks = { "JMICRON", "ASMEDIA", "ASMT", "REALTEK", "RTL9210", "VLI ", "INITIO", "SCSI DISK", "USB DEVICE", "MASS STORAGE", "GENERIC", "USB3.0 DISK", "USB 3.0 DISK" };
             return marks.Any(x => m.Contains(x));
+        }
+
+        private static void ApplyNvme(NvmeHealthLog n, DiskHealthReport r)
+        {
+            if (n == null) return;
+            r.HasSmartData = true;
+            r.Inputs.Wear = Math.Min(100, n.PercentageUsed);
+            if (n.TemperatureC > 0 && n.TemperatureC < 120)
+            {
+                r.Inputs.Temperature = n.TemperatureC;
+                if (!r.Details.Any(d => d.Key == "Température")) { r.Add("Température", $"{n.TemperatureC} °C"); CheckTemperature(r, n.TemperatureC); }
+            }
+            if (n.MediaErrors > 0) r.Inputs.ReportedUncorrect = (long)Math.Min(long.MaxValue, n.MediaErrors);
+            if (string.IsNullOrEmpty(r.MediaType)) r.MediaType = "SSD NVMe";
+            r.Add("Usure (durée de vie consommée)", $"{n.PercentageUsed} %");
+            r.Add("Réserve de secours", $"{n.AvailableSpare} %");
+            if (n.PowerOnHours > 0)
+                r.Add("Heures d'utilisation", $"{n.PowerOnHours:N0} h" + (n.PowerOnHours >= 720 ? $" (≈ {n.PowerOnHours / 24.0 / 30.4:0} mois allumé)" : ""));
+            if (n.DataUnitsWritten > 0) r.Add("Données écrites", n.TerabytesWritten >= 1 ? $"{n.TerabytesWritten:0.0} To" : $"{n.TerabytesWritten * 1000:0} Go");
+            if (n.PowerCycles > 0) r.Add("Mises sous tension", $"{n.PowerCycles:N0}");
+            if (n.UnsafeShutdowns > 0) r.Add("Arrêts brutaux", $"{n.UnsafeShutdowns:N0}");
+            r.Add("Erreurs de données", n.MediaErrors == 0 ? "aucune" : $"{n.MediaErrors:N0}");
+            if (n.CriticalWarning != 0) r.Raise(HealthVerdict.Critical, "Le SSD signale lui-même un problème : " + n.CriticalText + ".");
+            else if (n.AvailableSpareThreshold > 0 && n.AvailableSpare <= n.AvailableSpareThreshold) r.Raise(HealthVerdict.Critical, "Réserve de cellules du SSD épuisée : remplacement conseillé.");
+            else if (n.PercentageUsed >= 90) r.Raise(HealthVerdict.Warning, $"Le SSD a consommé {n.PercentageUsed} % de sa durée de vie prévue.");
+            if (n.MediaErrors > 0) r.Raise(HealthVerdict.Warning, $"{n.MediaErrors} erreur(s) de données enregistrée(s) par le SSD.");
         }
 
         private static ManagementObject FindPhysicalDisk(string letter)
