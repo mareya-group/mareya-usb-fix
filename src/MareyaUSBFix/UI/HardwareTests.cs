@@ -416,12 +416,20 @@ namespace MareyaUSBFix.UI
             _cts = new System.Threading.CancellationTokenSource();
             _start.Visible = false; _stop.Visible = true; _r2.Enabled = _r5.Enabled = _r15.Enabled = false;
             _bar.Visible = true; _bar.Value = 0; _result.Text = "";
+            // Le temps restant s'affiche toutes les demi-secondes, même si les mesures tardent
+            var chrono = System.Diagnostics.Stopwatch.StartNew();
+            string mesures = "Démarrage du test…";
+            var tick = new Timer { Interval = 500 };
+            tick.Tick += (s, e) =>
+            {
+                var rest = duration - chrono.Elapsed; if (rest < TimeSpan.Zero) rest = TimeSpan.Zero;
+                _bar.Value = (int)Math.Min(1000, chrono.Elapsed.TotalSeconds * 1000 / duration.TotalSeconds);
+                _live.Text = $"Reste {(int)rest.TotalMinutes}:{rest.Seconds:00}   ·   " + mesures;
+            };
+            tick.Start();
             var prog = new Progress<Core.StressProgress>(p =>
             {
-                _bar.Value = (int)Math.Min(1000, p.Elapsed.TotalSeconds * 1000 / Math.Max(1, p.Total.TotalSeconds));
-                var rest = p.Total - p.Elapsed; if (rest < TimeSpan.Zero) rest = TimeSpan.Zero;
-                _live.Text = $"Reste {(int)rest.TotalMinutes}:{rest.Seconds:00}"
-                    + (p.PerfPercent > 0 ? $"   ·   Vitesse du processeur : {p.PerfPercent:0} %" : "")
+                mesures = (p.PerfPercent > 0 ? $"Vitesse du processeur : {p.PerfPercent:0} %" : "Processeur à 100 %")
                     + (p.TemperatureC.HasValue ? $"   ·   {p.TemperatureC} °C" : "")
                     + (p.RamTestedMB > 0 ? $"   ·   {p.RamTestedMB} Mo de RAM testés" : "")
                     + (p.CpuErrors + p.RamErrors > 0 ? $"\nERREURS : {p.CpuErrors} de calcul, {p.RamErrors} de mémoire" : "");
@@ -430,6 +438,7 @@ namespace MareyaUSBFix.UI
             Core.StressResult r = null;
             try { r = await System.Threading.Tasks.Task.Run(() => Core.StressTest.Run(duration, prog, _cts.Token)); }
             catch (Exception ex) { _result.Text = "Test impossible : " + ex.Message; }
+            tick.Stop(); tick.Dispose();
             if (IsDisposed) return;
             _stop.Visible = false; _start.Visible = true; _start.Text = "Relancer"; _r2.Enabled = _r5.Enabled = _r15.Enabled = true;
             if (r == null) return;

@@ -76,25 +76,38 @@ namespace MareyaUSBFix.Core
                 var t = linked.Token;
                 ulong reference = Work(12345, 200000);
 
+                // Mesures préparées AVANT la charge : sous 100 % de CPU, Windows répond lentement (WMI, compteurs)
+                PerformanceCounter perf = null;
+                try { perf = new PerformanceCounter("Processor Information", "% Processor Performance", "_Total"); perf.NextValue(); } catch { perf = null; }
+                var tw = Stopwatch.StartNew();
+                int? firstTemp = Temperature();
+                bool tempOk = firstTemp.HasValue && tw.ElapsedMilliseconds < 1500;
+                long freeRam = FreeRamBytes();
+                sw.Restart();
+
                 // 1. Calcul intensif sur chaque cœur (sauf un pour la RAM et l'affichage)
                 int workers = Math.Max(1, Environment.ProcessorCount - 1);
-                var tasks = new List<Task>();
+                var threads = new List<Thread>();
                 for (int i = 0; i < workers; i++)
-                    tasks.Add(Task.Factory.StartNew(() =>
+                {
+                    var th = new Thread(() =>
                     {
                         while (!t.IsCancellationRequested)
                             if (Work(12345, 200000) != reference) Interlocked.Increment(ref cpuErrors);
-                    }, TaskCreationOptions.LongRunning));
+                    }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "Endurance " + i };
+                    th.Start(); threads.Add(th);
+                }
 
-                // 2. Mémoire : jusqu'à 60 % de la RAM libre (1,2 Go max en 32 bits), motif écrit puis relu en boucle
+                // 2. Mémoire : 45 % de la RAM libre, 4 Go max (1,2 Go en 32 bits), motif écrit puis relu en boucle
                 long ramTested = 0;
-                tasks.Add(Task.Factory.StartNew(() =>
+                var ramThread = new Thread(() =>
                 {
                     var blocks = new List<ulong[]>();
                     try
                     {
-                        long free = FreeRamBytes();
-                        long target = (long)(free * 0.6);
+                        long free = freeRam;
+                        // 45 % de la RAM libre, 4 Go maximum : assez pour trouver une barrette défaillante sans faire ramer Windows
+                        long target = Math.Min((long)(free * 0.45), 4096L << 20);
                         if (!Environment.Is64BitProcess) target = Math.Min(target, 1200L << 20);
                         const int blockWords = 8 << 20; // 64 Mo
                         for (long done = 0; done + blockWords * 8L <= target && !t.IsCancellationRequested; done += blockWords * 8L)
@@ -122,19 +135,26 @@ namespace MareyaUSBFix.Core
                             pass++;
                         }
                     }
+                    catch (Exception ex) { log("Mémoire : " + ex.Message); }
                     finally { blocks.Clear(); GC.Collect(); }
-                }, TaskCreationOptions.LongRunning));
+                }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "Endurance RAM" };
+                ramThread.Start(); threads.Add(ramThread);
 
-                // 3. Suivi : fréquence et température toutes les 2 s
-                PerformanceCounter perf = null;
-                try { perf = new PerformanceCounter("Processor Information", "% Processor Performance", "_Total"); perf.NextValue(); } catch { perf = null; }
+                // 3. Suivi : fréquence et température toutes les 2 s (ce fil garde la priorité normale)
+                Thread.CurrentThread.Priority = ThreadPriority.AboveNormal;
                 var samples = new List<(double sec, double perf)>();
                 while (sw.Elapsed < duration && !token.IsCancellationRequested)
                 {
-                    Thread.Sleep(2000);
+                    Thread.Sleep(1000);
                     double pv = 0;
                     try { if (perf != null) pv = perf.NextValue(); } catch { }
-                    int? temp = Temperature();
+                    int? temp = null;
+                    if (tempOk)
+                    {
+                        var tt = Stopwatch.StartNew();
+                        temp = Temperature();
+                        if (tt.ElapsedMilliseconds > 3000) tempOk = false; // trop lent sous charge : on arrête de la lire
+                    }
                     if (temp.HasValue) r.MaxTemperatureC = Math.Max(r.MaxTemperatureC ?? 0, temp.Value);
                     if (pv > 0) samples.Add((sw.Elapsed.TotalSeconds, pv));
                     progress?.Report(new StressProgress
@@ -144,8 +164,9 @@ namespace MareyaUSBFix.Core
                     });
                 }
                 stop.Cancel();
-                try { Task.WaitAll(tasks.ToArray(), 15000); } catch { }
+                foreach (var th in threads) th.Join(15000);
                 perf?.Dispose();
+                Thread.CurrentThread.Priority = ThreadPriority.Normal;
 
                 // Début = 10 à 30 s (après la montée en charge) ; fin = dernier tiers du test
                 var first = samples.Where(x => x.sec >= 8 && x.sec <= 30).Select(x => x.perf).ToList();
