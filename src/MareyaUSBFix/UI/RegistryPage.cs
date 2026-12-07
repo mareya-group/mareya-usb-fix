@@ -16,7 +16,7 @@ namespace MareyaUSBFix.UI
 
         private readonly TextBox _search = new TextBox { Width = 260, Font = Theme.Body };
         private readonly ModernButton _excel = new ModernButton("Ouvrir dans Excel", ButtonKind.Secondary, Theme.Icons.Folder);
-        private readonly ModernButton _folder = new ModernButton("Dossier du registre", ButtonKind.Ghost, Theme.Icons.Folder);
+        private readonly ModernButton _folder = new ModernButton("Dossier", ButtonKind.Ghost, Theme.Icons.Folder);
         private readonly Label _stats = new Label { AutoSize = true, Font = Theme.Bold, ForeColor = Theme.Text, BackColor = Color.White, Margin = new Padding(14, 10, 0, 0) };
         private readonly ListView _list = new ListView
         {
@@ -40,11 +40,11 @@ namespace MareyaUSBFix.UI
             actions.Controls.Add(flow);
 
             var listCard = new Card { Dock = DockStyle.Fill, Title = "Interventions", Padding = new Padding(14, 46, 14, 12), Margin = new Padding(0) };
-            _list.Columns.Add("Date", 130);
-            _list.Columns.Add("Intervention", 150);
-            _list.Columns.Add("Appareil", 300);
-            _list.Columns.Add("Client", 140);
-            _list.Columns.Add("Résultat", 260);
+            _list.Columns.Add("Date", 118);
+            _list.Columns.Add("Intervention", 112);
+            _list.Columns.Add("Appareil", 260);
+            _list.Columns.Add("Client", 120);
+            _list.Columns.Add("Résultat", 240);
             listCard.Controls.Add(_list);
             listCard.Controls.Add(_empty);
 
@@ -103,9 +103,9 @@ namespace MareyaUSBFix.UI
         private void FitColumns()
         {
             if (_list.Columns.Count < 5) return;
-            int w = _list.ClientSize.Width - 130 - 150 - 140 - 4;
-            if (w < 300) return;
-            _list.Columns[2].Width = (int)(w * 0.52);
+            int w = _list.ClientSize.Width - 118 - 112 - 120 - 4;
+            if (w < 240) w = 240;
+            _list.Columns[2].Width = (int)(w * 0.5);
             _list.Columns[4].Width = w - _list.Columns[2].Width;
         }
 

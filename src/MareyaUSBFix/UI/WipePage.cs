@@ -199,7 +199,7 @@ namespace MareyaUSBFix.UI
             var rep = new ClientReport
             {
                 Kind = "Certificat d'effacement",
-                Device = $"{r.Kind} {r.Root.TrimEnd('\\')} — {r.Capacity / 1e9:0} Go".Trim(),
+                Device = $"{r.Kind} {r.Root.TrimEnd('\\')} — {r.Capacity / 1e9:0.#} Go".Trim(),
                 Tone = r.Success ? ReportTone.Good : ReportTone.Bad,
                 Verdict = r.Success ? "Données effacées définitivement" : "Effacement incomplet",
                 VerdictDetail = r.Success
@@ -209,7 +209,7 @@ namespace MareyaUSBFix.UI
             };
             rep.Row("Modèle", r.Model?.Trim())
                .Row("Numéro de série", r.Serial)
-               .Row("Capacité", $"{r.Capacity / 1e9:0} Go")
+               .Row("Capacité", $"{r.Capacity / 1e9:0.#} Go")
                .Row("Méthode", r.Method)
                .Row("Données écrasées", $"{r.BytesOverwritten / 1e9:0.0} Go")
                .Row("Début", r.Start.ToString("dd/MM/yyyy HH:mm"))
