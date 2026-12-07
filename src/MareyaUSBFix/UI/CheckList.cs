@@ -31,6 +31,8 @@ namespace MareyaUSBFix.UI
         private readonly VScrollBar _scroll = new VScrollBar { Dock = DockStyle.Right, Visible = false };
         private int _hover = -1;
         private const int RowHeight = 58;
+        private readonly ToolTip _tip = new ToolTip { InitialDelay = 300, ReshowDelay = 100 };
+        private int _tipRow = -1;
 
         public event Action<CheckRow> RowChecked;
         public string EmptyText { get; set; } = "";
@@ -83,6 +85,13 @@ namespace MareyaUSBFix.UI
             int i = (e.Y + Offset) / RowHeight;
             int h = i >= 0 && i < _rows.Count ? i : -1;
             if (h != _hover) { _hover = h; Cursor = h >= 0 && _rows[h].Checkable ? Cursors.Hand : Cursors.Default; Invalidate(); }
+            // texte complet au survol (les titres longs sont coupés par « … »)
+            if (h != _tipRow)
+            {
+                _tipRow = h;
+                if (h >= 0) _tip.SetToolTip(this, _rows[h].Title + (string.IsNullOrEmpty(_rows[h].Subtitle) ? "" : "\n" + _rows[h].Subtitle));
+                else _tip.SetToolTip(this, null);
+            }
         }
 
         protected override void OnMouseLeave(EventArgs e) { _hover = -1; Invalidate(); base.OnMouseLeave(e); }
@@ -111,7 +120,10 @@ namespace MareyaUSBFix.UI
             }
 
             // colonne d'étiquettes alignée : largeur de la plus longue étiquette
-            int pillColumn = 0;
+            int pillColumn = 0, rightColumn = 0;
+            foreach (var r in _rows)
+                if (!string.IsNullOrEmpty(r.Right)) rightColumn = Math.Max(rightColumn, TextRenderer.MeasureText(r.Right, Theme.Small).Width + 8);
+            rightColumn = Math.Min(rightColumn, 150);
             foreach (var r in _rows)
                 if (!string.IsNullOrEmpty(r.Pill))
                     pillColumn = Math.Max(pillColumn, TextRenderer.MeasureText(r.Pill, Theme.Small).Width + 14 + 16);
@@ -149,7 +161,7 @@ namespace MareyaUSBFix.UI
                 }
                 x += pillColumn;
 
-                int rightW = string.IsNullOrEmpty(row.Right) ? 0 : 150;
+                int rightW = string.IsNullOrEmpty(row.Right) ? 0 : rightColumn;
                 int textW = width - x - rightW - 16;
                 TextRenderer.DrawText(g, row.Title, Theme.Bold, new Rectangle(x, y + 9, textW, 20), row.TitleColor,
                     TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);

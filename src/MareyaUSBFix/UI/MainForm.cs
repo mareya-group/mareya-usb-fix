@@ -61,6 +61,9 @@ namespace MareyaUSBFix.UI
             StartPosition = FormStartPosition.CenterScreen;
             MinimumSize = new Size(1000, 700);
             Size = new Size(1200, 800);
+            // petit écran (1366 × 768, fréquent) : la fenêtre ne tient pas, on l'ouvre en plein écran
+            var area = Screen.PrimaryScreen.WorkingArea;
+            if (!demo && (area.Width < 1300 || area.Height < 860)) WindowState = FormWindowState.Maximized;
             BackColor = Theme.Background;
 
             BuildLayout();

@@ -25,10 +25,10 @@ namespace MareyaUSBFix.UI
         private readonly ModernButton _toggleLog = new ModernButton("Journal détaillé", ButtonKind.Ghost, Theme.Icons.Info) { Height = 30 };
         private readonly TextBox _log = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Font = Theme.Mono, BackColor = Theme.Surface, BorderStyle = BorderStyle.None };
         private readonly Panel _logPanel = new Panel { Dock = DockStyle.Bottom, Height = 130, Visible = false, Padding = new Padding(0, 10, 0, 0), BackColor = Color.White };
-        private readonly HealthGauge _gauge = new HealthGauge { Location = new Point(0, 4) };
-        private readonly Label _gaugeTitle = new Label { AutoSize = true, Font = Theme.Heading, ForeColor = Theme.Text, BackColor = Color.White, Location = new Point(180, 14) };
-        private readonly Label _gaugeText = new Label { AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, BackColor = Color.White, Location = new Point(181, 46), MaximumSize = new Size(560, 0) };
-        private readonly Panel _gaugePanel = new Panel { Dock = DockStyle.Top, Height = 176, BackColor = Color.White, Visible = false };
+        private readonly HealthGauge _gauge = new HealthGauge { Location = new Point(0, 4), Size = new Size(116, 116) };
+        private readonly Label _gaugeTitle = new Label { AutoSize = true, Font = Theme.Heading, ForeColor = Theme.Text, BackColor = Color.White, Location = new Point(134, 8) };
+        private readonly Label _gaugeText = new Label { AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, BackColor = Color.White, Location = new Point(135, 40), MaximumSize = new Size(560, 0) };
+        private readonly Panel _gaugePanel = new Panel { Dock = DockStyle.Top, Height = 128, BackColor = Color.White, Visible = false };
         private readonly Panel _scroller = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.White };
         private readonly ModernButton _report = new ModernButton("Rapport client", ButtonKind.Ghost, BatteryPage.ReportIcon) { Height = 30, Visible = false };
         private CancellationTokenSource _cts;
@@ -55,7 +55,7 @@ namespace MareyaUSBFix.UI
             scroller.Controls.Add(_tiles);
             _gaugePanel.Controls.AddRange(new Control[] { _gauge, _gaugeTitle, _gaugeText });
             scroller.Controls.Add(_gaugePanel);
-            scroller.Resize += (s, e) => _gaugeText.MaximumSize = new Size(Math.Max(240, scroller.ClientSize.Width - 200), 0);
+            scroller.Resize += (s, e) => _gaugeText.MaximumSize = new Size(Math.Max(240, scroller.ClientSize.Width - 150), 0);
             details.Controls.Add(scroller);
             _logPanel.Controls.Add(_log);
             details.Controls.Add(_logPanel);
@@ -188,6 +188,8 @@ namespace MareyaUSBFix.UI
                     ? "Aucune retenue : toutes les mesures disponibles sont bonnes.\n\nLe pourcentage tient compte de l'usure (SSD), " +
                       "des secteurs défectueux, des erreurs et de la température."
                     : "Comment ce pourcentage est calculé :\n" + string.Join("\n", report.PercentBreakdown.Select(b => "•  " + b));
+            // le cadre suit le texte : jamais plus haut que nécessaire, pour que les mesures restent visibles
+            _gaugePanel.Height = Math.Max(_gauge.Bottom, _gaugeText.Top + _gaugeText.PreferredHeight) + 10;
             _gaugePanel.Visible = true;
             ScrollToTop();
             _reasons.ForeColor = report.Verdict == HealthVerdict.Critical ? Theme.Danger : report.Verdict == HealthVerdict.Unknown ? Theme.Muted : Theme.Warning;
