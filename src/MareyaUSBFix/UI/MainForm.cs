@@ -155,7 +155,7 @@ namespace MareyaUSBFix.UI
 
             // « Actualiser » en haut à droite de l'en-tête : toute la largeur reste aux tuiles
             _refresh.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _refresh.Click += (s, e) => LoadDrives();
+            _refresh.Click += (s, e) => RefreshCurrentPage();
             header.Controls.Add(_refresh);
             header.Controls.Add(_update);
             header.Resize += (s, e) =>
@@ -183,6 +183,7 @@ namespace MareyaUSBFix.UI
             _pageTitle.Text = Pages[index].title;
             _pageSubtitle.Text = Pages[index].subtitle;
             _driveStrip.Visible = index <= 2 || index == 6;
+            _refresh.Visible = index != 7; // rien à actualiser sur « À propos »
 
             Control[] pages = { _repair, _diagnostic, _wipe, _battery, _pc, _registry, _quarantine, _about };
             Control page = pages[index];
@@ -197,6 +198,44 @@ namespace MareyaUSBFix.UI
         }
 
         // ---------- Lecteurs (tuiles) ----------
+
+        /// <summary>« Actualiser » : agit sur la page affichée et le montre (sinon on croit que rien ne s'est passé).</summary>
+        private void RefreshCurrentPage()
+        {
+            string done;
+            switch (_page)
+            {
+                case 3: if (_battery.Busy) return; _ = _battery.AnalyseAsync(); done = "Analyse de la batterie relancée."; break;
+                case 4: if (_pc.Busy) return; _ = _pc.AnalyseAsync(); done = "Analyse du PC relancée."; break;
+                case 5: _registry.Reload(); done = "Registre rechargé."; break;
+                default:
+                    if (AnyBusy) return;
+                    LoadDrives();
+                    int n = _tiles.Controls.OfType<DriveTile>().Count();
+                    if (_page == 6) _quarantine.Reload();
+                    done = n == 0 ? "Aucun disque détecté." : $"Liste actualisée : {n} disque{(n > 1 ? "s" : "")} détecté{(n > 1 ? "s" : "")}.";
+                    if (_page == 1 && _diagnostic.RefreshHealth()) done += " Santé vérifiée à nouveau.";
+                    break;
+            }
+            FlashSubtitle("✓ " + done);
+        }
+
+        private Timer _flashTimer;
+        private void FlashSubtitle(string text)
+        {
+            int page = _page;
+            _pageSubtitle.Text = text;
+            _pageSubtitle.ForeColor = Theme.Success;
+            _flashTimer?.Dispose();
+            _flashTimer = new Timer { Interval = 3000 };
+            _flashTimer.Tick += (s, e) =>
+            {
+                _flashTimer.Stop();
+                _pageSubtitle.ForeColor = Theme.Muted;
+                if (_page == page) _pageSubtitle.Text = Pages[page].subtitle;
+            };
+            _flashTimer.Start();
+        }
 
         private void LoadDrives()
         {

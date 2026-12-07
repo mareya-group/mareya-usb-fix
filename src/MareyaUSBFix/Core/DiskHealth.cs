@@ -206,10 +206,10 @@ namespace MareyaUSBFix.Core
             }
             if (n.MediaErrors > 0) r.Inputs.ReportedUncorrect = (long)Math.Min(long.MaxValue, n.MediaErrors);
             if (string.IsNullOrEmpty(r.MediaType)) r.MediaType = "SSD NVMe";
-            r.Add("Usure (durée de vie consommée)", $"{n.PercentageUsed} %");
-            r.Add("Réserve de secours", $"{n.AvailableSpare} %");
+            r.Add("Usure (SSD)", $"{n.PercentageUsed} %");
+            r.Add("Réserve SSD", $"{n.AvailableSpare} %");
             if (n.PowerOnHours > 0)
-                r.Add("Heures d'utilisation", $"{n.PowerOnHours:N0} h" + (n.PowerOnHours >= 720 ? $" (≈ {n.PowerOnHours / 24.0 / 30.4:0} mois allumé)" : ""));
+                r.Add("Heures d'utilisation", FormatHours((long)Math.Min((ulong)long.MaxValue, n.PowerOnHours)));
             if (n.DataUnitsWritten > 0) r.Add("Données écrites", n.TerabytesWritten >= 1 ? $"{n.TerabytesWritten:0.0} To" : $"{n.TerabytesWritten * 1000:0} Go");
             if (n.PowerCycles > 0) r.Add("Mises sous tension", $"{n.PowerCycles:N0}");
             if (n.UnsafeShutdowns > 0) r.Add("Arrêts brutaux", $"{n.UnsafeShutdowns:N0}");

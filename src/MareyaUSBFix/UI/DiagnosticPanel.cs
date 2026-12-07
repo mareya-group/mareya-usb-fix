@@ -119,6 +119,14 @@ namespace MareyaUSBFix.UI
                                     : "Lancez un diagnostic : santé (instantané), test rapide d'authenticité (quelques minutes) ou test complet (plusieurs heures).");
         }
 
+        /// <summary>Relance « Vérifier la santé » si un résultat est affiché (bouton Actualiser).</summary>
+        public bool RefreshHealth()
+        {
+            if (Busy || _lastHealth == null || _drive == null) return false;
+            _ = CheckHealthAsync();
+            return true;
+        }
+
         private async Task CheckHealthAsync()
         {
             var d = _drive;
