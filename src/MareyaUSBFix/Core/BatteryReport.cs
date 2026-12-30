@@ -33,12 +33,18 @@ namespace MareyaUSBFix.Core
             {
                 int? h = HealthPercent;
                 if (!h.HasValue) return "Santé inconnue";
-                if (h >= 80) return "Bonne batterie";
+                if (h >= 80) return "Bonne capacité déclarée";
                 if (h >= 60) return "Batterie usée : autonomie réduite";
                 if (h >= 40) return "Batterie très usée : à remplacer bientôt";
                 return "Batterie à remplacer";
             }
         }
+
+        /// <summary>
+        /// Capacité pleine exactement égale à la capacité d'origine : c'est la valeur inscrite en usine dans la puce,
+        /// que la batterie n'a encore jamais mesurée. Elle ne prouve rien.
+        /// </summary>
+        public bool IsFactoryValue => DesignCapacity > 0 && FullChargeCapacity == DesignCapacity;
 
         public string ChemistryText
         {
@@ -65,6 +71,19 @@ namespace MareyaUSBFix.Core
         public int? ChargePercent { get; set; }
         public bool? OnPower { get; set; }
         public DateTime Time { get; set; } = DateTime.Now;
+        public BatteryNow Now { get; set; }
+        public BatteryTestResult Test { get; set; }
+
+        /// <summary>Problème visible tout de suite, sans test (null si rien d'anormal).</summary>
+        public string Alert
+        {
+            get
+            {
+                if (Now == null || !Now.OnPower || Now.Charging || !Now.Percent.HasValue) return null;
+                // au-dessus de 50 %, beaucoup de PC arrêtent volontairement la charge pour ménager la batterie
+                return Now.Percent < 50 ? $"Chargeur branché, mais la batterie ne charge pas ({Now.Percent:0} %) : chargeur, connecteur ou batterie en cause." : null;
+            }
+        }
 
         /// <summary>
         /// Lit la batterie : rapport officiel de Windows (powercfg /batteryreport), complété par WMI.
@@ -82,6 +101,8 @@ namespace MareyaUSBFix.Core
                 catch (Exception ex) { log("Lecture WMI de la batterie impossible : " + ex.Message); }
             }
             try { ReadCharge(r); } catch { }
+            if (r.Batteries.Count > 0) r.Now = BatteryNow.Read(r.Batteries.Sum(b => b.FullChargeCapacity));
+            r.Test = BatteryTest.Last;
             try { ReadModel(r); } catch { }
             if (string.IsNullOrEmpty(r.ComputerName)) r.ComputerName = Environment.MachineName;
             return r;

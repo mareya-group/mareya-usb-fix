@@ -137,7 +137,10 @@ namespace MareyaUSBFix.UI
                  : pc.SystemDiskHealth == "Bon état" ? Theme.Success : pc.SystemDiskHealth == "À surveiller" ? Theme.Warning : (Color?)null);
             foreach (var d in pc.Disks) Tile("Disque", d.Split(new[] { "  (" }, StringSplitOptions.None)[0], d.Contains("  (") ? d.Substring(d.IndexOf("  (") + 3).TrimEnd(')') : "", null, wide);
             var bat = pc.Battery?.Batteries.FirstOrDefault(x => x.DesignCapacity > 0);
-            Tile("Batterie", bat?.HealthPercent != null ? $"{bat.HealthPercent} %" : pc.BatteryText, bat != null ? "voir le détail ›" : "", HealthGauge.ColorFor(bat?.HealthPercent));
+            var tested = BatteryTest.Last;
+            Tile("Batterie", bat?.HealthPercent != null ? $"{bat.HealthPercent} %" : bat != null || pc.Battery == null ? pc.BatteryText : null,
+                 tested == null ? bat != null ? "déclarés, non testée ›" : "" : tested.Verdict == BatteryTestVerdict.Good ? "tient la charge ›" : tested.Verdict == BatteryTestVerdict.Weak ? "fragile au test ›" : "DÉFECTUEUSE au test ›",
+                 tested != null ? BatteryTestForm.ColorOf(tested.Verdict) : bat?.HealthPercent >= 80 ? Theme.PrimaryDark : HealthGauge.ColorFor(bat?.HealthPercent));
             if (bat != null && _tiles.Controls[_tiles.Controls.Count - 1] is StatTile bt)
             {
                 bt.Cursor = Cursors.Hand;
@@ -179,7 +182,7 @@ namespace MareyaUSBFix.UI
             else if (bios != null) _banner.Set(BannerKind.Warning, pc.Title + " : mot de passe BIOS présent", "Retirez-le avant la vente (sinon le client ne pourra rien régler).");
             else if (drv != null) _banner.Set(BannerKind.Warning, pc.Title + " : pilotes à installer", drv.Detail);
             else if (pc.Activated == false) _banner.Set(BannerKind.Warning, pc.Title, "Windows n'est pas activé : à régler avant la vente.");
-            else if (pc.SystemDiskPercent < 50 || bat?.HealthPercent < 60) _banner.Set(BannerKind.Warning, pc.Title, "Un composant est usé (disque ou batterie) : voir les détails.");
+            else if (pc.SystemDiskPercent < 50 || bat?.HealthPercent < 60 || BatteryTest.Last?.Verdict == BatteryTestVerdict.Bad) _banner.Set(BannerKind.Warning, pc.Title, "Un composant est usé (disque ou batterie) : voir les détails.");
             else _banner.Set(BannerKind.Success, pc.Title, "Configuration lue. Cliquez sur « Fiche à envoyer » pour la partager ou l'imprimer.");
         }
 
@@ -234,8 +237,8 @@ namespace MareyaUSBFix.UI
         private static void AddDefaultNotes(ClientReport rep, PcInfo pc)
         {
             var bat = pc.Battery?.Batteries.FirstOrDefault(x => x.DesignCapacity > 0);
-            rep.Notes.Add("Ordinateur testé : disque, batterie et système vérifiés avec Mareya USB Fix.");
-            if (bat?.HealthPercent < 60) rep.Notes.Add("Batterie usée : une batterie neuve est disponible en boutique.");
+            rep.Notes.Add("Disque et système vérifiés avec Mareya USB Fix" + (bat == null ? "." : BatteryTest.Last != null ? ", batterie testée." : ". Batterie : capacité déclarée, non testée."));
+            if (bat?.HealthPercent < 60 || BatteryTest.Last?.Verdict == BatteryTestVerdict.Bad) rep.Notes.Add("Batterie à remplacer : une batterie neuve est disponible en boutique.");
         }
 
         // ---------- Démonstration ----------

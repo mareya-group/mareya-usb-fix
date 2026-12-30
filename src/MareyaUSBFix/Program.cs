@@ -243,6 +243,8 @@ namespace MareyaUSBFix
             {
                 try
                 {
+                    var cut = BatteryTest.TakeInterrupted();
+                    if (cut != null) Log($"Test interrompu par une coupure : {cut.Verdict} — {cut.Title}. {cut.Detail}");
                     var br = BatteryReport.Read(Log);
                     Log("Ordinateur : " + br.ComputerModel);
                     if (br.Batteries.Count == 0) { Log("Aucune batterie détectée."); return 2; }

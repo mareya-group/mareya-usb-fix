@@ -121,6 +121,16 @@ namespace MareyaUSBFix.UI
                 };
             }
             ShowPage(0);
+            if (demo) return;
+            // un test de batterie a éteint le PC : montrer son résultat dès la réouverture
+            var cut = BatteryTest.TakeInterrupted();
+            if (cut != null)
+                Shown += async (s, e) =>
+                {
+                    ShowPage(BatteryIndex);
+                    while (_battery.Busy && !IsDisposed) await System.Threading.Tasks.Task.Delay(200);
+                    if (!IsDisposed) _battery.ShowTest(cut);
+                };
         }
 
         // ---------- Mise en page ----------
@@ -468,6 +478,9 @@ namespace MareyaUSBFix.UI
                 async System.Threading.Tasks.Task Scenario()
                 {
                     await Wait(System.Threading.Tasks.Task.Delay(2500), "ouverture"); // laisse la liste des lecteurs se remplir
+                    while (form._battery.Busy) await System.Threading.Tasks.Task.Delay(50);
+                    await System.Threading.Tasks.Task.Delay(400);
+                    log("bandeau batterie : " + form._battery.BannerTitle);
                     form.SelectDrive(drive, force: true);
                     if (!string.Equals(form._selected?.Root, drive, StringComparison.OrdinalIgnoreCase)) problems.Add("lecteur non proposé : " + drive);
 
@@ -527,6 +540,14 @@ namespace MareyaUSBFix.UI
                         bmp.Save(Path.Combine(folder, names[i] + ".png"), System.Drawing.Imaging.ImageFormat.Png);
                     }
                 }
+                form.ShowPage(BatteryIndex);
+                form._battery.LoadDemoFaulty();
+                for (int k = 0; k < 10; k++) { Application.DoEvents(); System.Threading.Thread.Sleep(30); }
+                using (var bmp = new Bitmap(form.Width, form.Height))
+                {
+                    form.DrawToBitmap(bmp, new Rectangle(0, 0, form.Width, form.Height));
+                    bmp.Save(Path.Combine(folder, "18-batterie-defectueuse.png"), System.Drawing.Imaging.ImageFormat.Png);
+                }
                 form.Close();
             }
             using (var kb = new KeyboardTestForm { StartPosition = FormStartPosition.Manual, Location = new Point(0, 0), ShowInTaskbar = false })
@@ -540,6 +561,18 @@ namespace MareyaUSBFix.UI
                     bmp.Save(Path.Combine(folder, "15-test-clavier.png"), System.Drawing.Imaging.ImageFormat.Png);
                 }
                 kb.Close();
+            }
+            using (var bt = new BatteryTestForm(new Core.BatteryInfo()) { StartPosition = FormStartPosition.Manual, Location = new Point(0, 0), ShowInTaskbar = false })
+            {
+                bt.Show();
+                bt.LoadDemo();
+                for (int k = 0; k < 10; k++) { Application.DoEvents(); System.Threading.Thread.Sleep(30); }
+                using (var bmp = new Bitmap(bt.Width, bt.Height))
+                {
+                    bt.DrawToBitmap(bmp, new Rectangle(0, 0, bt.Width, bt.Height));
+                    bmp.Save(Path.Combine(folder, "17-test-batterie.png"), System.Drawing.Imaging.ImageFormat.Png);
+                }
+                bt.Close();
             }
             // Exemples de rapports client
             using (var b = BatteryPage.BuildReport(DemoBattery()).Render()) b.Save(Path.Combine(folder, "12-rapport-batterie.png"), System.Drawing.Imaging.ImageFormat.Png);

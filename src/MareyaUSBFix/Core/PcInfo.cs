@@ -222,7 +222,9 @@ namespace MareyaUSBFix.Core
             {
                 var b = Battery?.Batteries.FirstOrDefault(x => x.DesignCapacity > 0);
                 if (b == null) return Battery == null ? "Pas de batterie" : null;
-                return b.HealthPercent.HasValue ? $"{b.HealthPercent} % ({b.Verdict.ToLowerInvariant()})" : b.Verdict;
+                string text = b.HealthPercent.HasValue ? $"{b.HealthPercent} % ({b.Verdict.ToLowerInvariant()})" : b.Verdict;
+                var t = BatteryTest.Last;
+                return t == null ? text + ", non testée" : t.Verdict == BatteryTestVerdict.Good ? text + $", testée {BatteryTestResult.Text(t.Duration)} : tient la charge" : t.Title;
             }
         }
 

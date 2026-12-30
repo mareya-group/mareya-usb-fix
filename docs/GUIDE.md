@@ -195,10 +195,24 @@ doute, il garde la version actuelle.
 
 ## 7. Batterie d'un ordinateur portable (onglet « Batterie »)
 
-Ouvrez l'onglet : la batterie est analysée en quelques secondes, sans rien modifier. Vous voyez sa
-**santé en %** (capacité réelle comparée à la capacité d'origine), la capacité en Wh, le nombre de
-**cycles de charge**, le fabricant et le modèle de la batterie. En dessous de 60 %, le logiciel
-conseille de la remplacer.
+**La santé déclarée.** À l'ouverture, le logiciel affiche ce que la **puce de la batterie déclare** :
+capacité, cycles de charge, fabricant. En dessous de 60 %, il conseille de la remplacer.
+
+Attention : **100 % déclarés ne prouvent pas que la batterie marche.** Une batterie neuve, copiée ou restée
+longtemps en stock peut annoncer 100 % et ne pas alimenter le PC. Le logiciel affiche donc « à confirmer »
+tant qu'elle n'est pas testée.
+
+**Le « Test réel ».** Chargez la batterie à 50 % au moins, enregistrez vos documents, lancez le test et
+débranchez le chargeur quand le logiciel le demande. L'ordinateur travaille alors à fond :
+
+- **10 minutes** : la batterie alimente-t-elle vraiment le PC ? Le logiciel surveille les chutes de charge
+  et de tension ;
+- **décharge complète** (1 à 4 heures, batterie chargée à 80 % au moins) : mesure sa capacité réelle.
+
+**Si le PC s'éteint d'un coup**, la batterie est défectueuse ou n'est pas compatible avec ce modèle.
+Rebranchez le chargeur, rallumez et rouvrez le logiciel : il affiche le résultat, à remettre au client ou au
+fournisseur avec **« Rapport client »**. Avant de rendre une batterie neuve, essayez-la dans un autre PC du
+même modèle : si elle y marche, c'est le premier PC ou son connecteur qui est en cause.
 
 ## 8. Fiche PC (onglet « Fiche PC »)
 

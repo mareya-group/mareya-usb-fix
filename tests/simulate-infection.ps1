@@ -316,6 +316,24 @@ $p = Start-Process $Exe -ArgumentList "/battery", "/log", "`"$batLog`"" -Wait -P
 Get-Content $batLog | ForEach-Object { Write-Host "    $_" }
 Check ($p.ExitCode -eq 0 -or $p.ExitCode -eq 2) "lecture de la batterie sans erreur (code $($p.ExitCode) : 0 = lue, 2 = pas de batterie)"
 Check (Select-String -Path $batLog -Pattern 'Ordinateur' -Quiet) "modèle de l'ordinateur lu"
+$cls = Get-CimClass -Namespace root/wmi -ClassName BatteryStatus -ErrorAction SilentlyContinue
+if ($cls) { foreach ($n in "Active", "PowerOnline", "Charging", "Discharging", "RemainingCapacity", "DischargeRate", "Voltage") { Check ($cls.CimClassProperties.Name -contains $n) "mesure « $n » connue de Windows" } }
+else { Write-Host "  (mesures de batterie absentes de cette machine)" }
+$bj = Join-Path $env:ProgramData "MareyaUSBFix\test-batterie.txt"
+# un test de batterie interrompu : « il y a 3 jours » = avant le démarrage de Windows, donc le PC s'est éteint
+function FakeCut([string[]]$samples, [datetime]$when) {
+    New-Item -ItemType Directory (Split-Path $bj) -Force | Out-Null
+    [IO.File]::WriteAllLines($bj, @("$($when.ToUniversalTime().Ticks);50000;50000") + $samples)
+    (Get-Item $bj).LastWriteTime = $when
+}
+function BatteryLog { $p = Start-Process $Exe -ArgumentList "/battery", "/log", "`"$batLog`"" -Wait -PassThru; $t = Get-Content $batLog -Raw; Write-Host "    $(($t -split "`r?`n")[0])"; return $t }
+FakeCut @() (Get-Date).AddDays(-3)
+Check ((BatteryLog) -match "n'alimente pas l'ordinateur") "coupure dès le débranchement du chargeur reconnue"
+FakeCut @("0;99.5;24000;12600;.", "2;99.4;24000;10700;.", "4;99.3;24") (Get-Date).AddDays(-3)
+Check ((BatteryLog) -match "annonçait encore 99 %") "coupure à 99 % reconnue, ligne incomplète ignorée"
+Check (-not (Test-Path $bj) -and (BatteryLog) -notmatch "coupure") "résultat annoncé une seule fois"
+FakeCut @("0;99.5;24000;12600;.") (Get-Date)
+Check ((BatteryLog) -notmatch "coupure") "logiciel simplement fermé : pas de fausse alerte"
 
 Write-Host "== Diagnostic : test d'authenticité sur un vrai disque virtuel (VHD de 300 Mo)"
 $vhd = [IO.Path]::GetFullPath((Join-Path $backing "..\capacite.vhdx"))   # diskpart exige un chemin complet
@@ -445,10 +463,12 @@ Write-VolumeCache V
 $ui = Join-Path $env:RUNNER_TEMP "reel"; $uiLog = [IO.Path]::GetFullPath((Join-Path $backing "..\ui.log"))
 # un petit dossier personnel à sauvegarder, au cas où le compte de test serait vide
 New-Item -ItemType Directory "$env:USERPROFILE\Music" -Force | Out-Null; Set-Content "$env:USERPROFILE\Music\mareya-test.txt" "chanson"
+FakeCut @("0;99.5;24000;12600;.", "2;99.4;24000;10700;.") (Get-Date).AddDays(-3)
 $p = Start-Process $Exe -ArgumentList "/ui-test", "V:\", "`"$ui`"", "/log", "`"$uiLog`"" -PassThru
 if (-not $p.WaitForExit(240000)) { $p.Kill(); Check $false "[fenêtre] essai terminé à temps" }
 Get-Content $uiLog -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    [fenêtre] $_" }
 Check ($p.ExitCode -eq 0) "[fenêtre] récupération, sauvegarde et nettoyage depuis les vraies pages (problèmes : $($p.ExitCode))"
+Check (Select-String -Path $uiLog -Pattern "bandeau batterie : Batterie défectueuse" -Quiet) "[fenêtre] coupure de batterie affichée à la réouverture"
 Check (@(Get-ChildItem $ui -Recurse -Filter "photo1.jpg" -ErrorAction SilentlyContinue).Count -eq 1) "[fenêtre] photo récupérée dans le dossier choisi"
 Remove-Item "$env:USERPROFILE\Music\mareya-test.txt" -Force
 PutFiles "ntfs"

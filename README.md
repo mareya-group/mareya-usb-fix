@@ -30,7 +30,8 @@ Un seul fichier de moins de 1 Mo, sans installation. Il fonctionne sur Windows 7
 - Diagnostic : santé du disque, vitesse, détection des fausses clés.
 - Effacement définitif avec certificat.
 - Nettoyage du PC et des programmes au démarrage.
-- Santé de la batterie, fiche PC, rapports clients et registre d'atelier.
+- Batterie : santé déclarée et test réel en décharge.
+- Fiche PC, rapports clients et registre d'atelier.
 - Mise à jour en un clic.
 - Mode ligne de commande pour les techniciens.
 

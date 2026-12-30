@@ -184,7 +184,7 @@ namespace MareyaUSBFix.Core
         }
 
         /// <summary>Calcul déterministe (mélange d'entiers et de virgule flottante) : même résultat à chaque fois sur une machine saine.</summary>
-        private static ulong Work(ulong seed, int n)
+        internal static ulong Work(ulong seed, int n)
         {
             ulong x = seed;
             double f = 1.0;

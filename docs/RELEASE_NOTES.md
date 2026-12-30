@@ -2,6 +2,12 @@
 
 Supprime le virus « raccourci » des clés USB et disques durs, et récupère vos fichiers cachés.
 
+### Nouveautés de la 1.12
+
+- **Test réel de la batterie** : chargeur débranché, PC à fond. Si le PC s'éteint, le résultat s'affiche à la réouverture.
+- La santé lue dans la puce est maintenant présentée comme **déclarée**, plus comme une preuve : une batterie
+  neuve qui annonce 100 % peut être défectueuse.
+
 ### Nouveautés de la 1.11
 
 - **Récupération** de fichiers supprimés, même après avoir vidé la Corbeille ou formaté la clé.
