@@ -16,7 +16,7 @@ namespace MareyaUSBFix.UI
 
         private readonly ModernButton _analyse = new ModernButton("Analyser l'ordinateur", ButtonKind.Primary, PcIcon);
         private readonly ModernButton _sheet = new ModernButton("Fiche à envoyer", ButtonKind.Secondary, BatteryPage.ReportIcon);
-        private readonly Banner _banner = new Banner { Dock = DockStyle.Fill, Margin = new Padding(0) };
+        private readonly Banner _banner = new Banner { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 14) };
         private readonly FlowLayoutPanel _tiles = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.White, WrapContents = true };
         private PcInfo _last;
         private List<CheckItem> _checks = new List<CheckItem>();
@@ -59,7 +59,7 @@ namespace MareyaUSBFix.UI
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, BackColor = Theme.Background };
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 80));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 86));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.Controls.Add(actions, 0, 0);

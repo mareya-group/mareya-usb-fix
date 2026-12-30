@@ -53,7 +53,9 @@ namespace MareyaUSBFix.UI
             int previous = _rows.Count;
             _rows.Clear();
             _rows.AddRange(rows);
-            _hover = -1;
+            _hover = _tipRow = -1;
+            _tip.SetToolTip(this, null); // la bulle parlait de l'ancienne liste
+            _tip.Hide(this);
             // colonnes alignées : largeur de la plus longue étiquette (calculée une fois, la liste peut être très longue)
             _anyCheckable = _rows.Any(r => r.Checkable);
             _pillColumn = _rows.Select(r => r.Pill).Where(p => !string.IsNullOrEmpty(p)).Distinct()

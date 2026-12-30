@@ -16,7 +16,7 @@ namespace MareyaUSBFix.UI
         private readonly ModernButton _analyse = new ModernButton("Analyser la batterie", ButtonKind.Primary, BatteryIcon);
         private readonly ModernButton _test = new ModernButton("Test réel", ButtonKind.Primary, Theme.Icons.Health) { Enabled = false };
         private readonly ModernButton _report = new ModernButton("Rapport client", ButtonKind.Secondary, ReportIcon);
-        private readonly Banner _banner = new Banner { Dock = DockStyle.Fill, Margin = new Padding(0) };
+        private readonly Banner _banner = new Banner { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 14) };
         private readonly FlowLayoutPanel _tiles = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Color.White, WrapContents = true };
         private readonly Label _reasons = new Label { Dock = DockStyle.Top, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Muted, BackColor = Color.White, Padding = new Padding(2, 4, 0, 8) };
         private readonly HealthGauge _gauge = new HealthGauge { Location = new Point(0, 4) };
@@ -48,7 +48,7 @@ namespace MareyaUSBFix.UI
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = Theme.Background };
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 80));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 86));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.Controls.Add(actions, 0, 0);
             layout.Controls.Add(_banner, 0, 1);
