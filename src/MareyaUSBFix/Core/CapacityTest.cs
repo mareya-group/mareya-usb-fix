@@ -57,6 +57,13 @@ namespace MareyaUSBFix.Core
         public double ReadMBps { get; set; }
         public bool Cancelled { get; set; }
         public long SpanTested { get; set; }
+        /// <summary>
+        /// Le support était presque vide : le test a couvert toute la capacité annoncée. Sinon il prouve seulement
+        /// l'espace libre, car une fausse mémoire peut se cacher sous les fichiers déjà présents.
+        /// </summary>
+        public bool WholeDrive => UsedBeforeTest <= Math.Max(DriveSize / 10, 96L << 20);
+        /// <summary>Capacité dont le test a prouvé l'existence.</summary>
+        public long ProvenBytes => Mode == CapacityTestMode.Quick ? SpanTested : BytesVerified;
         public bool Authentic => !Cancelled && BytesBad == 0 && BytesVerified > 0;
 
         public string Summary()
@@ -66,7 +73,7 @@ namespace MareyaUSBFix.Core
                 return BadSamples > 0
                     ? $"FAUX OU DÉFECTUEUX : {BadSamples} zones témoins sur {Samples} ont perdu leurs données. La capacité annoncée ({Gb(DriveSize)}) n'est pas réelle " +
                       $"ou la mémoire est défaillante" + (EstimatedRealCapacity > 0 ? $" ; capacité réelle estimée : environ {Gb(EstimatedRealCapacity)}" : "") + $". N'y stockez rien d'important. {speeds}"
-                    : $"AUTHENTIQUE (test rapide) : les {Samples} zones témoins réparties sur {Gb(BytesWritten > 0 ? SpanTested : 0)} d'espace libre ont été relues sans erreur. " +
+                    : (WholeDrive ? "AUTHENTIQUE" : $"AUCUNE ERREUR sur {Gb(SpanTested)} libres") + $" (test rapide) : les {Samples} zones témoins réparties sur {Gb(BytesWritten > 0 ? SpanTested : 0)} d'espace libre ont été relues sans erreur. " +
                       $"Pour une preuve octet par octet, lancez le test complet. {speeds}";
             if (Cancelled)
                 return $"Test arrêté : {Gb(BytesVerified)} vérifiés, {Gb(BytesBad)} corrompus jusque-là. {speeds}";
@@ -79,7 +86,7 @@ namespace MareyaUSBFix.Core
                        $"N'y stockez rien d'important. {speeds}";
             }
             return Mode == CapacityTestMode.Full
-                ? $"AUTHENTIQUE : les {Gb(BytesVerified)} d'espace libre ont été écrits et relus sans aucune erreur. {speeds}"
+                ? (WholeDrive ? "AUTHENTIQUE" : "AUCUNE ERREUR") + $" : les {Gb(BytesVerified)} d'espace libre ont été écrits et relus sans aucune erreur. {speeds}"
                 : $"Aucune erreur sur {Gb(BytesVerified)} testés. {speeds} (Pour prouver la capacité réelle, lancez le test complet.)";
         }
 

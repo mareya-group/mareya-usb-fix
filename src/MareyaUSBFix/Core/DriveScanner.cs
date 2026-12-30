@@ -20,6 +20,9 @@ namespace MareyaUSBFix.Core
 
         private readonly string _root;
 
+        /// <summary>Le lecteur a trop de fichiers : une partie n'a pas été analysée.</summary>
+        public bool Partial { get; private set; }
+
         public DriveScanner(string root)
         {
             _root = Path.GetFullPath(root);
@@ -53,6 +56,7 @@ namespace MareyaUSBFix.Core
                 all.Add(entry);
                 if (all.Count >= MaxEntries)
                 {
+                    Partial = true;
                     log($"Limite de {MaxEntries} éléments atteinte : le reste du disque n'est pas analysé.");
                     break;
                 }

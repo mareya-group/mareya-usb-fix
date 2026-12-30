@@ -23,6 +23,7 @@ namespace MareyaUSBFix.UI
         private CancellationTokenSource _cts;
         private DriveEntry _drive;
         private WipeResult _last;
+        private bool _showResult;
 
         public bool Busy { get; private set; }
         public event Action BusyChanged;
@@ -73,7 +74,13 @@ namespace MareyaUSBFix.UI
         public void SetDrive(DriveEntry drive)
         {
             if (Busy) return;
-            if (!string.Equals(drive?.Root, _drive?.Root, StringComparison.OrdinalIgnoreCase)) { _last = null; _cert.Visible = false; }
+            if (_last != null && !string.Equals(drive?.Root, _drive?.Root, StringComparison.OrdinalIgnoreCase))
+            {
+                // un autre disque est choisi : le résultat précédent s'efface de l'écran, mais son certificat reste disponible
+                _showResult = false;
+                _progress.Visible = false;
+                _status.Text = _cert.Visible ? $"Certificat disponible : {_last.Kind} {_last.Root.TrimEnd('\\')}, effacement du {_last.End:dd/MM à HH:mm}." : "";
+            }
             _drive = drive;
             UpdateView();
         }
@@ -84,12 +91,14 @@ namespace MareyaUSBFix.UI
             _wipe.Enabled = !Busy && _drive != null && refusal == null;
             _verify.Enabled = !Busy;
             if (Busy) return;
-            if (_last != null) return;
+            if (_showResult) return;
             if (_drive == null) _banner.Set(BannerKind.Info, "Choisissez la clé ou le disque à effacer", "Tout son contenu sera détruit définitivement.");
             else if (refusal != null) _banner.Set(BannerKind.Neutral, $"{_drive.Letter} ne peut pas être effacé", refusal);
             else _banner.Set(BannerKind.Warning, $"Effacer {_drive.Kind} {_drive.Letter} « {_drive.Name} » ({_drive.Total / 1e9:0} Go)",
                 "Tout son contenu sera détruit sans retour possible. Sauvegardez d'abord ce qui doit l'être.");
         }
+
+        internal void CancelWork() => _cts?.Cancel();
 
         private void SetBusy(bool b)
         {
@@ -126,7 +135,7 @@ namespace MareyaUSBFix.UI
             }
 
             _cts = new CancellationTokenSource();
-            _last = null;
+            _last = null; _showResult = true; _status.Text = "";
             SetBusy(true);
             _progress.Visible = true; _progress.Value = -1;
             _banner.Set(BannerKind.Info, $"Effacement de {d.Letter} en cours…", "Ne débranchez pas le support. Vous pouvez arrêter à tout moment, mais il ne sera alors pas entièrement effacé.");
@@ -240,7 +249,7 @@ namespace MareyaUSBFix.UI
 
         internal void LoadDemo()
         {
-            _last = DemoResult();
+            _last = DemoResult(); _showResult = true;
             _cert.Visible = true;
             _progress.Visible = true; _progress.Value = 1000;
             _banner.Set(BannerKind.Success, "E: effacé définitivement", "61,7 Go écrasés et vérifiés en 51 min. Le support est vide et prêt à l'emploi.");

@@ -12,7 +12,7 @@ namespace MareyaUSBFix.UI
     {
         private readonly ModernButton _restore = new ModernButton("Remettre à leur place", ButtonKind.Primary, Theme.Icons.Undo);
         private readonly ModernButton _open = new ModernButton("Ouvrir le dossier", ButtonKind.Secondary, Theme.Icons.Folder);
-        private readonly ModernButton _reload = new ModernButton("Actualiser", ButtonKind.Secondary, Theme.Icons.Refresh);
+        private readonly ModernButton _delete = new ModernButton("Supprimer", ButtonKind.Secondary, WipePage.WipeIcon);
         private readonly Banner _banner = new Banner { Dock = DockStyle.Fill, Margin = new Padding(0) };
         private readonly CheckList _list = new CheckList { Dock = DockStyle.Fill, EmptyText = "La quarantaine de ce lecteur est vide." };
         private DriveEntry _drive;
@@ -24,7 +24,7 @@ namespace MareyaUSBFix.UI
 
             var actions = new Card { Dock = DockStyle.Fill, Padding = new Padding(16, 14, 16, 14), Margin = new Padding(0, 0, 0, 14) };
             var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Color.White };
-            flow.Controls.AddRange(new Control[] { _restore, _open, _reload });
+            flow.Controls.AddRange(new Control[] { _restore, _open, _delete });
             actions.Controls.Add(flow);
 
             var listCard = new Card { Dock = DockStyle.Fill, Title = "Éléments en quarantaine", Padding = new Padding(16, 46, 16, 14), Margin = new Padding(0) };
@@ -42,7 +42,7 @@ namespace MareyaUSBFix.UI
             Controls.Add(layout);
 
             _restore.Click += (s, e) => RestoreChecked();
-            _reload.Click += (s, e) => Reload();
+            _delete.Click += (s, e) => DeleteChecked();
             _open.Click += (s, e) =>
             {
                 if (_drive == null) return;
@@ -74,7 +74,13 @@ namespace MareyaUSBFix.UI
                         Subtitle = StampText(e.Stamp),
                     }));
                 }
-                catch (Exception ex) { _banner.Set(BannerKind.Danger, "Quarantaine illisible.", ex.Message); }
+                catch (Exception ex)
+                {
+                    _list.Clear();
+                    _banner.Set(BannerKind.Danger, "Quarantaine illisible.", ex.Message);
+                    UpdateButtons();
+                    return;
+                }
             }
             _list.SetRows(rows);
             if (_drive == null) _banner.Set(BannerKind.Info, "Choisissez un disque ci-dessus.", "");
@@ -99,6 +105,23 @@ namespace MareyaUSBFix.UI
             else _banner.Set(BannerKind.Warning, $"{chosen.Count - errors.Count} élément(s) remis, {errors.Count} échec(s).", string.Join(" · ", errors));
         }
 
+        private void DeleteChecked()
+        {
+            var chosen = _list.Rows.Where(r => r.Checked).Select(r => r.Tag).OfType<QuarantineEntry>().ToList();
+            if (chosen.Count == 0 || _drive == null) return;
+            if (MessageBox.Show(FindForm(), $"Supprimer définitivement {chosen.Count} élément(s) de la quarantaine de {_drive.Letter} ?\n\nIls ne pourront plus être remis à leur place. " +
+                    "Faites-le seulement quand le client a vérifié que tous ses fichiers sont là.", "Quarantaine", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            var errors = new List<string>();
+            foreach (var entry in chosen)
+            {
+                try { QuarantineStore.Delete(entry); }
+                catch (Exception ex) { errors.Add($"{entry.OriginalRelative} : {ex.Message}"); }
+            }
+            Reload();
+            if (errors.Count == 0) _banner.Set(BannerKind.Success, $"{chosen.Count} élément(s) supprimé(s) définitivement.", "");
+            else _banner.Set(BannerKind.Warning, $"{chosen.Count - errors.Count} élément(s) supprimé(s), {errors.Count} échec(s).", string.Join(" · ", errors));
+        }
+
         private static string StampText(string stamp) =>
             DateTime.TryParseExact(stamp, "yyyy-MM-dd HH-mm-ss", System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.None, out var dt)
@@ -108,8 +131,8 @@ namespace MareyaUSBFix.UI
         private void UpdateButtons()
         {
             _restore.Enabled = _list.Rows.Any(r => r.Checked);
-            _open.Enabled = _drive != null;
-            _reload.Enabled = _drive != null;
+            _delete.Enabled = _restore.Enabled;
+            _open.Enabled = _drive != null && System.IO.Directory.Exists(QuarantineStore.QuarantineRoot(_drive.Root));
         }
 
         internal void LoadDemo()

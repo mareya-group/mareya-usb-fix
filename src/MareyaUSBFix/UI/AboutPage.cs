@@ -11,6 +11,9 @@ namespace MareyaUSBFix.UI
         public const string ReleasesUrl = "https://github.com/mareya-group/mareya-usb-fix/releases/latest";
         public const string GuideUrl = "https://github.com/mareya-group/mareya-usb-fix/blob/main/docs/GUIDE.md";
 
+        /// <summary>Une version plus récente existe : la fenêtre principale propose de l'installer.</summary>
+        internal event Action<Core.ReleaseInfo> UpdateFound;
+
         public AboutPage()
         {
             Dock = DockStyle.Fill;
@@ -31,12 +34,14 @@ namespace MareyaUSBFix.UI
                 ForeColor = Theme.Text,
                 BackColor = Color.White,
                 Text =
-                    "Logiciel gratuit contre le virus « raccourci » des clés USB et disques durs.\n\n" +
+                    "Logiciel gratuit contre le virus « raccourci », et boîte à outils pour dépanner un ordinateur.\n\n" +
                     "•  Réparation : supprime les raccourcis piégés et les scripts du virus, réaffiche vos fichiers " +
                     "et nettoie l'ordinateur qui réinfecte les clés.\n" +
-                    "•  Sécurité : rien n'est supprimé définitivement ; ce qui est retiré va en quarantaine et se restaure en un clic.\n" +
+                    "•  Quarantaine : ce que la réparation retire est mis de côté et se remet en place en un clic.\n" +
+                    "•  Récupération et sauvegarde : retrouve les fichiers supprimés, copie et vérifie les dossiers avant une intervention.\n" +
                     "•  Diagnostic : santé des disques (température, secteurs défectueux, usure) et test d'authenticité " +
                     "qui démasque les fausses clés.\n" +
+                    "•  Ordinateur : test réel de la batterie, fiche technique, nettoyage, effacement définitif avec certificat.\n" +
                     "•  Protection automatique : chaque clé branchée est nettoyée dès son arrivée.\n\n" +
                     "Mareya USB Fix ne remplace pas un antivirus : faites aussi des analyses avec Windows Defender."
             };
@@ -44,9 +49,20 @@ namespace MareyaUSBFix.UI
             var links = new FlowLayoutPanel { Location = new Point(26, 392), Size = new Size(760, 44), BackColor = Color.White };
             var guide = new ModernButton("Guide d'utilisation", ButtonKind.Primary, Theme.Icons.Info);
             var download = new ModernButton("Page de téléchargement", ButtonKind.Secondary, Theme.Icons.Link);
+            var check = new ModernButton("Vérifier les mises à jour", ButtonKind.Secondary, Theme.Icons.Refresh);
+            check.Click += async (s, e) =>
+            {
+                check.Enabled = false;
+                var release = await Core.UpdateCheck.LatestAsync();
+                if (IsDisposed) return;
+                check.Enabled = true;
+                if (release == null) MessageBox.Show(FindForm(), "Impossible de vérifier : pas de connexion Internet, ou le site ne répond pas.", "Mise à jour", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                else if (Core.UpdateCheck.IsNewer(release.Version, Theme.Version)) UpdateFound?.Invoke(release);
+                else MessageBox.Show(FindForm(), $"Vous avez la dernière version ({Theme.Version}).", "Mise à jour", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            };
             guide.Click += (s, e) => Open(GuideUrl);
             download.Click += (s, e) => Open(ReleasesUrl);
-            links.Controls.AddRange(new Control[] { guide, download });
+            links.Controls.AddRange(new Control[] { guide, check, download });
 
             card.Controls.AddRange(new Control[] { logo, name, version, text, links });
             void Arrange()

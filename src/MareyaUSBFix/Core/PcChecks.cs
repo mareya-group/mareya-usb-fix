@@ -41,6 +41,7 @@ namespace MareyaUSBFix.Core
 
             Add(() => Drivers(devices), "Pilotes");
             Add(CorporateLock, "Verrou entreprise");
+            Add(Windows11Support.Read, "Windows 11");
             Add(BitLocker, "BitLocker");
             Add(BiosPassword, "Mot de passe BIOS");
             Add(Wifi, "Wi-Fi");

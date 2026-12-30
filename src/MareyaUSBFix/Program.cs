@@ -14,7 +14,7 @@ namespace MareyaUSBFix
         [DllImport("kernel32.dll")]
         private static extern bool AttachConsole(int processId);
 
-        private static readonly string[] ToolCommands = { "/recover", "/backup", "/cleanup", "/cleanup-run", "/startup", "/startup-off", "/startup-on", "/apply-update", "/parse-release", "/update-now", "/ui-test" };
+        private static readonly string[] ToolCommands = { "/recover", "/backup", "/cleanup", "/cleanup-run", "/startup", "/startup-off", "/startup-on", "/apply-update", "/parse-release", "/update-now", "/ui-test", "/quarantine-delete", "/win11" };
 
         [STAThread]
         private static int Main(string[] args)
@@ -56,9 +56,25 @@ namespace MareyaUSBFix
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (s, e) => Unexpected(e.Exception);
             bool tray = args.Any(a => a.Equals(AutoProtection.TrayArgument, StringComparison.OrdinalIgnoreCase));
             Application.Run(tray ? (ApplicationContext)new TrayContext() : new ApplicationContext(new MainForm()));
             return 0;
+        }
+
+        /// <summary>Erreur imprévue (clé retirée au mauvais moment…) : l'expliquer simplement et garder le détail dans un fichier.</summary>
+        private static void Unexpected(Exception ex)
+        {
+            string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MareyaUSBFix", "erreurs.txt");
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file));
+                File.AppendAllText(file, $"{DateTime.Now:dd/MM/yyyy HH:mm:ss}  version {UI.Theme.Version}{Environment.NewLine}{ex}{Environment.NewLine}{Environment.NewLine}");
+            }
+            catch (Exception io) when (io is IOException || io is UnauthorizedAccessException) { file = null; }
+            MessageBox.Show("Une erreur inattendue s'est produite : " + ex.Message + "\n\nLe logiciel continue. Si un disque vient d'être retiré, rebranchez-le et recommencez." +
+                            (file == null ? "" : "\n\nDétail enregistré dans :\n" + file), "Mareya USB Fix", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         /// <summary>
@@ -108,6 +124,12 @@ namespace MareyaUSBFix
                     return 0;
                 case "/apply-update":
                     log("Installé : " + Updater.Install(A(1), A(2), null));
+                    return 0;
+                case "/quarantine-delete":
+                    foreach (var q in QuarantineStore.List(A(1))) { QuarantineStore.Delete(q); log("Supprimé : " + q.OriginalRelative); }
+                    return QuarantineStore.List(A(1)).Count;
+                case "/win11":
+                    log(Windows11Support.Read()?.ToString() ?? "Windows Server : sans objet");
                     return 0;
                 case "/update-now":
                     var latest = UpdateCheck.LatestAsync().Result;

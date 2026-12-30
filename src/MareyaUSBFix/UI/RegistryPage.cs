@@ -14,7 +14,8 @@ namespace MareyaUSBFix.UI
     {
         internal const string RegistryIcon = "";
 
-        private readonly TextBox _search = new TextBox { Width = 260, Font = Theme.Body };
+        private readonly TextBox _search = new TextBox { Width = 180, Font = Theme.Body };
+        private readonly ModernButton _add = new ModernButton("Ajouter", ButtonKind.Primary, "\uE710");
         private readonly ModernButton _excel = new ModernButton("Ouvrir dans Excel", ButtonKind.Secondary, Theme.Icons.Folder);
         private readonly ModernButton _folder = new ModernButton("Dossier", ButtonKind.Ghost, Theme.Icons.Folder);
         private readonly Label _stats = new Label { AutoSize = true, Font = Theme.Bold, ForeColor = Theme.Text, BackColor = Color.White, Margin = new Padding(14, 10, 0, 0) };
@@ -37,7 +38,7 @@ namespace MareyaUSBFix.UI
             var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Color.White };
             var lbl = new Label { Text = "Rechercher :", AutoSize = true, Font = Theme.Bold, ForeColor = Theme.Text, BackColor = Color.White, Margin = new Padding(0, 12, 6, 0) };
             _search.Margin = new Padding(0, 8, 12, 0);
-            flow.Controls.AddRange(new Control[] { lbl, _search, _excel, _folder });
+            flow.Controls.AddRange(new Control[] { lbl, _search, _add, _excel, _folder });
             actions.Controls.Add(flow);
 
             _listCard = new Card { Dock = DockStyle.Fill, Title = "Interventions", Padding = new Padding(14, 46, 14, 12), Margin = new Padding(0) };
@@ -58,6 +59,7 @@ namespace MareyaUSBFix.UI
             Controls.Add(layout);
 
             _search.TextChanged += (s, e) => Fill();
+            _add.Click += (s, e) => AddManually();
             _excel.Click += (s, e) =>
             {
                 string p = WorkshopLog.FilePath;
@@ -71,6 +73,40 @@ namespace MareyaUSBFix.UI
                 try { Process.Start(new ProcessStartInfo("explorer.exe", File.Exists(p) ? $"/select,\"{p}\"" : $"\"{Path.GetDirectoryName(p)}\"") { UseShellExecute = true }); } catch { }
             };
             _list.Resize += (s, e) => FitColumns();
+        }
+
+        /// <summary>Note une intervention faite à la main (écran changé, Windows installé…).</summary>
+        private void AddManually()
+        {
+            using (var dlg = new Form
+            {
+                Text = "Ajouter une intervention", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false,
+                ShowInTaskbar = false, ClientSize = new Size(460, 350), Font = Theme.Body, BackColor = Color.White
+            })
+            {
+                int y = 16;
+                T Field<T>(string label, T c) where T : Control
+                {
+                    dlg.Controls.Add(new Label { Text = label, AutoSize = true, Font = Theme.Bold, Location = new Point(20, y) });
+                    c.Location = new Point(20, y + 24); c.Width = 420; dlg.Controls.Add(c); y += 66;
+                    return c;
+                }
+                var type = Field("Intervention", new ComboBox());
+                type.Items.AddRange(new object[] { "Installation Windows", "Remplacement écran", "Remplacement batterie", "Remplacement disque", "Ajout de mémoire", "Remplacement clavier", "Nettoyage ventilateur", "Réparation", "Vente" });
+                var device = Field("Appareil (ex. HP EliteBook 840 G5)", new TextBox());
+                var client = Field("Client (facultatif)", new TextBox());
+                var result = Field("Résultat, prix (ex. écran neuf, 850 000 FG)", new TextBox());
+                var ok = new Button { Text = "Ajouter", DialogResult = DialogResult.OK, Location = new Point(290, 296), Size = new Size(150, 38), FlatStyle = FlatStyle.Flat, Enabled = false };
+                var cancel = new Button { Text = "Annuler", DialogResult = DialogResult.Cancel, Location = new Point(170, 296), Size = new Size(110, 38), FlatStyle = FlatStyle.Flat };
+                Theme.GreyWhenDisabled(ok, primary: true);
+                Theme.GreyWhenDisabled(cancel, primary: false);
+                type.TextChanged += (s, e) => ok.Enabled = type.Text.Trim().Length > 0;
+                dlg.Controls.AddRange(new Control[] { ok, cancel });
+                dlg.AcceptButton = ok; dlg.CancelButton = cancel;
+                if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
+                WorkshopLog.Add(type.Text.Trim(), device.Text.Trim(), result.Text.Trim(), client.Text.Trim());
+                Reload();
+            }
         }
 
         public void Reload()
@@ -90,8 +126,7 @@ namespace MareyaUSBFix.UI
             {
                 var it = new ListViewItem(e.Date == default(DateTime) ? "" : e.Date.ToString("dd/MM/yyyy HH:mm")) { ToolTipText = $"{e.Type} · {e.Device}\n{e.Result}" + (string.IsNullOrWhiteSpace(e.Client) ? "" : $"\nClient : {e.Client}") };
                 it.SubItems.Add(e.Type); it.SubItems.Add(e.Device); it.SubItems.Add(e.Client); it.SubItems.Add(e.Result);
-                string r = (e.Result ?? "").ToLowerInvariant();
-                if (r.Contains("faux") || r.Contains("erreur") || r.Contains("remplacer") || r.Contains("verrou") || r.Contains("défaut")) it.ForeColor = Theme.Danger;
+                if (WorkshopLog.IsProblem(e.Result)) it.ForeColor = Theme.Danger;
                 _list.Items.Add(it);
             }
             _list.EndUpdate();

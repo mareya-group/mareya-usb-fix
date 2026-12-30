@@ -280,6 +280,13 @@ Check ($p.ExitCode -eq 0) "restauration sans erreur (code $($p.ExitCode))"
 Check (Test-Path "$root\x8f2k.vbe") "fichier restauré à son emplacement d'origine, avec son vrai nom"
 Check (Test-Path "$root\WindowsServices\helper.vbs") "dossier restauré avec son contenu"
 Check (Test-Path "$root\Documents.lnk") "raccourci restauré"
+$p = Start-Process $Exe -ArgumentList "/scan", $root, "/repair" -Wait -PassThru
+$box = "$root\Quarantaine Mareya USB Fix"
+Check (@(Get-ChildItem -LiteralPath $box -Recurse -Force -Filter "*.quarantaine").Count -ge 1) "(préparation) quarantaine de nouveau remplie"
+$p = Start-Process $Exe -ArgumentList "/quarantine-delete", $root, "/log", "`"$restoreLog`"" -Wait -PassThru
+Get-Content $restoreLog | ForEach-Object { Write-Host "    $_" }
+Check ($p.ExitCode -eq 0 -and @(Get-ChildItem -LiteralPath $box -Recurse -Force -Filter "*.quarantaine").Count -eq 0) "quarantaine vidée sur demande"
+Check (@(Get-ChildItem -LiteralPath $box -Filter "rapport*.txt").Count -ge 1) "les rapports de réparation sont conservés"
 
 Write-Host "== Diagnostic : santé du disque (lecture seule)"
 $healthLog = Join-Path $backing "..\health.log"
@@ -301,6 +308,9 @@ Get-Content $pcLog | ForEach-Object { Write-Host "    $_" }
 Check ($p.ExitCode -eq 0) "fiche PC lue : processeur et mémoire (code $($p.ExitCode))"
 Check (Select-String -Path $pcLog -Pattern '^Windows : Windows' -Quiet) "version de Windows lue"
 Check (Select-String -Path $pcLog -Pattern '^Contrôle Pilotes : ' -Quiet) "contrôle des pilotes fait"
+$p = Start-Process $Exe -ArgumentList "/win11", "/log", "`"$pcLog.win11`"" -Wait -PassThru
+Get-Content "$pcLog.win11" | ForEach-Object { Write-Host "    $_" }
+Check ($p.ExitCode -eq 0) "contrôle Windows 11 sans erreur"
 Check (Select-String -Path $pcLog -Pattern '^Contrôle Verrou entreprise : ' -Quiet) "contrôle du verrou entreprise fait"
 
 Write-Host "== Endurance (40 s)"
@@ -375,6 +385,11 @@ Check (Select-String -Path $quickLog -Pattern 'AUTHENTIQUE \(test rapide\)' -Qui
 Check (Select-String -Path $quickLog -Pattern 'blocs témoins' -Quiet) "test rapide : blocs témoins répartis"
 Check (-not (Test-Path "V:\Mareya Test Capacite")) "test rapide : fichier de test supprimé"
 Check ((Get-FileHash "V:\mon-document.txt").Hash -eq $hash) "test rapide : fichier personnel intact"
+fsutil file createnew "V:\occupe.bin" 130000000 | Out-Null
+$p = Start-Process $Exe -ArgumentList "/captest", "V:\", "/quick", "/log", "`"$quickLog`"" -Wait -PassThru
+Get-Content $quickLog | Select-String "test rapide" | ForEach-Object { Write-Host "    $_" }
+Check ($p.ExitCode -eq 0 -and (Select-String -Path $quickLog -Pattern 'AUCUNE ERREUR sur' -Quiet) -and -not (Select-String -Path $quickLog -Pattern 'AUTHENTIQUE' -CaseSensitive -Quiet)) "disque à moitié plein : pas de verdict « AUTHENTIQUE » abusif"
+Remove-Item "V:\occupe.bin" -Force
 Write-Host "== Effacement définitif (sur le disque virtuel)"
 "données confidentielles" | Set-Content "V:\secret.txt"
 $wipeLog = Join-Path $backing "..\wipe.log"

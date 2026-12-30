@@ -90,6 +90,13 @@ namespace MareyaUSBFix.Core
             return target.StartsWith(LongPrefix, StringComparison.Ordinal) ? target.Substring(LongPrefix.Length) : target;
         }
 
+        /// <summary>Supprime définitivement un élément de la quarantaine (sur demande explicite).</summary>
+        public static void Delete(QuarantineEntry entry)
+        {
+            if (entry.IsDirectory) FileOps.DeleteDirectory(entry.StoredPath); else FileOps.DeleteFile(entry.StoredPath);
+            RemoveFromManifest(entry);
+        }
+
         private static void RemoveFromManifest(QuarantineEntry entry)
         {
             string box = Path.GetDirectoryName(entry.StoredPath);

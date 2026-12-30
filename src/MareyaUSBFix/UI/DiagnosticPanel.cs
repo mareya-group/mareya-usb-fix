@@ -215,25 +215,33 @@ namespace MareyaUSBFix.UI
         {
             var d = _drive;
             if (d == null || d.IsSystem || Busy) return;
+            long free = 0, used = 0;
+            try { var info = new DriveInfo(d.Root); free = info.AvailableFreeSpace; used = info.TotalSize - info.TotalFreeSpace; }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                _banner.Set(BannerKind.Danger, "Test impossible.", ex.Message);
+                return;
+            }
+            // sur une fausse clé, écrire dans l'espace « libre » peut écraser les fichiers déjà présents
+            string risk = used > 100_000_000
+                ? $"\n⚠ Ce support contient déjà {used / 1e9:0.#} Go. S'il est FAUX, ce test peut abîmer ces fichiers : copiez-les d'abord ailleurs.\n" : "";
             if (mode == CapacityTestMode.Quick)
             {
-                long free = new DriveInfo(d.Root).AvailableFreeSpace;
                 if (MessageBox.Show(this,
                         $"Le test rapide écrit des blocs témoins de 1 Mo répartis sur les {free / 1e9:0.#} Go d'espace libre de {d.Letter}, puis les relit.\n\n" +
                         "• Vos fichiers ne sont pas touchés ; le fichier de test est supprimé à la fin, même si vous l'arrêtez.\n" +
                         "• Durée : quelques minutes, même pour 1 To.\n" +
-                        "• Clé en FAT32 de plus de 4 Go : formatez-la d'abord en exFAT ou NTFS (si elle est vide), ou faites le test complet.\n\nLancer le test ?",
+                        "• Clé en FAT32 de plus de 4 Go : formatez-la d'abord en exFAT ou NTFS (si elle est vide), ou faites le test complet.\n" + risk + "\nLancer le test ?",
                         "Test rapide d'authenticité", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes)
                     return;
             }
             if (mode == CapacityTestMode.Full)
             {
-                long free = new DriveInfo(d.Root).AvailableFreeSpace;
                 if (MessageBox.Show(this,
                         $"Le test va écrire puis relire {free / 1e9:0.#} Go de données de test dans l'ESPACE LIBRE de {d.Letter}.\n\n" +
                         "• Vos fichiers ne sont pas touchés ; les fichiers de test sont supprimés à la fin, même si vous l'arrêtez.\n" +
                         "• Durée : de quelques minutes à plusieurs heures (clé USB 2.0 : ≈ 1 h pour 64 Go).\n" +
-                        "• Pour vérifier toute la capacité annoncée, testez la clé vide.\n\nLancer le test ?",
+                        "• Pour vérifier toute la capacité annoncée, testez la clé vide.\n" + risk + "\nLancer le test ?",
                         "Test d'authenticité", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes)
                     return;
             }
@@ -241,6 +249,7 @@ namespace MareyaUSBFix.UI
             _cts = new CancellationTokenSource();
             SetBusy(true);
             _tiles.Controls.Clear();
+            _gaugePanel.Visible = false;
             _reasons.Text = "";
             _progress.Visible = true;
             _progress.Value = 0;
@@ -265,7 +274,7 @@ namespace MareyaUSBFix.UI
                     string test = mode == CapacityTestMode.Quick ? "Test rapide" : mode == CapacityTestMode.Full ? "Test complet" : "Test de vitesse";
                     string res = r.BytesBad > 0
                         ? "FAUX OU DÉFECTUEUX" + (r.EstimatedRealCapacity > 0 ? $" : capacité réelle ≈ {r.EstimatedRealCapacity / 1e9:0} Go" : "")
-                        : (mode == CapacityTestMode.Speed ? "Aucune erreur" : "Authentique") + $" · {r.WriteMBps:0} / {r.ReadMBps:0} Mo/s";
+                        : (mode == CapacityTestMode.Speed ? "Aucune erreur" : r.WholeDrive ? "Authentique" : $"Aucune erreur sur {r.ProvenBytes / 1e9:0.#} Go libres") + $" · {r.WriteMBps:0} / {r.ReadMBps:0} Mo/s";
                     WorkshopLog.Add(test, RepairPage.Describe(d), res);
                 }
             }
@@ -315,6 +324,8 @@ namespace MareyaUSBFix.UI
             if (r.Cancelled) _banner.Set(BannerKind.Warning, "Test arrêté", "Résultat partiel ci-dessous. Les fichiers de test ont été supprimés.");
             else if (r.BytesBad > 0) _banner.Set(BannerKind.Danger, "FAUX OU DÉFECTUEUX : des données sont perdues",
                 r.EstimatedRealCapacity > 0 ? $"Capacité réelle estimée : environ {r.EstimatedRealCapacity / 1e9:0} Go au lieu de {r.DriveSize / 1e9:0} Go. N'y stockez rien d'important." : "N'y stockez rien d'important. Détails ci-dessous.");
+            else if (mode != CapacityTestMode.Speed && !r.WholeDrive) _banner.Set(BannerKind.Success, $"Aucune erreur : au moins {r.ProvenBytes / 1e9:0.#} Go réels sur {r.DriveSize / 1e9:0.#} Go annoncés",
+                "Le reste est occupé par des fichiers et n'a pas été testé. Pour prouver toute la capacité, videz le support et recommencez.");
             else if (mode == CapacityTestMode.Full) _banner.Set(BannerKind.Success, "AUTHENTIQUE : toute la mémoire testée est fiable", "Chaque octet écrit a été relu sans erreur.");
             else if (mode == CapacityTestMode.Quick) _banner.Set(BannerKind.Success, "AUTHENTIQUE selon le test rapide", $"Les {r.Samples} zones témoins, du début à la fin de l'espace libre, ont été relues sans erreur.");
             else _banner.Set(BannerKind.Success, "Aucune erreur sur l'échantillon testé", $"Écriture {r.WriteMBps:0.0} Mo/s · lecture {r.ReadMBps:0.0} Mo/s. Lancez le test d'authenticité pour prouver la capacité.");
@@ -335,10 +346,11 @@ namespace MareyaUSBFix.UI
                 var c = _lastCap;
                 bool bad = c.BytesBad > 0;
                 rep.Tone = bad ? ReportTone.Bad : ReportTone.Good;
-                rep.Verdict = bad ? "FAUX OU DÉFECTUEUX" : c.Mode == CapacityTestMode.Speed ? "Aucune erreur sur l'échantillon" : "AUTHENTIQUE";
+                rep.Verdict = bad ? "FAUX OU DÉFECTUEUX" : c.Mode == CapacityTestMode.Speed ? "Aucune erreur sur l'échantillon"
+                    : c.WholeDrive ? "AUTHENTIQUE" : $"Aucune erreur sur {c.ProvenBytes / 1e9:0.#} Go testés";
                 rep.VerdictDetail = bad
                     ? "Des données écrites ont été perdues : la capacité annoncée n'est pas réelle ou la mémoire est défaillante."
-                    : c.Mode == CapacityTestMode.Quick ? $"Les {c.Samples} zones témoins, réparties sur tout le disque, ont été relues sans erreur."
+                    : c.Mode == CapacityTestMode.Quick ? $"Les {c.Samples} zones témoins, réparties sur tout l'espace libre, ont été relues sans erreur."
                     : c.Mode == CapacityTestMode.Full ? "Toute la mémoire testée a été écrite et relue sans erreur." : "Test de vitesse sur 256 Mo.";
                 string test = c.Mode == CapacityTestMode.Quick ? "Test rapide (zones témoins)" : c.Mode == CapacityTestMode.Full ? "Test complet" : "Test de vitesse";
                 rep.Row("Test effectué", test);
@@ -358,7 +370,13 @@ namespace MareyaUSBFix.UI
                     rep.Verdict = h.Suspicious ? "Santé non vérifiable" : h.VerdictText + (h.Percent.HasValue ? $" — {h.Percent} %" : "");
                     rep.VerdictDetail = h.Suspicious ? "Ce disque présente des signes de faux disque : un test d'authenticité est conseillé." : "";
                 }
-                else if (h.Percent.HasValue) rep.Row("Santé du disque", $"{h.Percent} %");
+                else
+                {
+                    if (h.Percent.HasValue) rep.Row("Santé du disque", $"{h.Percent} %");
+                    // un bon test de capacité ne doit pas cacher un disque qui va tomber en panne
+                    if (rep.Tone == ReportTone.Good && h.Verdict == HealthVerdict.Critical) { rep.Tone = ReportTone.Bad; rep.Verdict = "Risque de panne : à remplacer"; }
+                    else if (rep.Tone == ReportTone.Good && h.Verdict == HealthVerdict.Warning) { rep.Tone = ReportTone.Warning; rep.Verdict += ", mais disque à surveiller"; }
+                }
                 foreach (var kv in h.Details)
                 {
                     if (kv.Key == "État selon Windows" && h.Suspicious) continue;
@@ -380,6 +398,8 @@ namespace MareyaUSBFix.UI
 
         private static string SpeedHint(double mbps) =>
             mbps < 15 ? "lent (USB 2.0 ou clé bas de gamme)" : mbps < 60 ? "correct" : mbps < 200 ? "rapide (USB 3)" : "très rapide";
+
+        internal void CancelWork() => _cts?.Cancel();
 
         private void SetBusy(bool busy)
         {

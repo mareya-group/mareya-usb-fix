@@ -48,6 +48,8 @@ namespace MareyaUSBFix.UI
         /// <summary>État des boutons selon la sélection et le travail en cours.</summary>
         protected abstract void UpdateButtons();
 
+        internal void CancelWork() => Cancel?.Cancel();
+
         protected void SetBusy(bool busy)
         {
             Busy = busy;

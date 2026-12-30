@@ -80,6 +80,7 @@ namespace MareyaUSBFix.UI
             BuildLayout();
             _repair.BusyChanged += OnBusyChanged;
             _diagnostic.BusyChanged += OnBusyChanged;
+            _about.UpdateFound += r => { OfferUpdate(r); _ = UpdateAsync(); };
             _pc.OpenBattery += () => ShowPage(BatteryIndex);
             _wipe.BusyChanged += OnBusyChanged;
             _recovery.BusyChanged += OnBusyChanged;
@@ -89,18 +90,19 @@ namespace MareyaUSBFix.UI
             if (demo) LoadDemo();
             else
             {
-                LoadDrives();
+                _tiles.Controls.Add(new Label { Text = "Recherche des disques…", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Muted, Margin = new Padding(4, 30, 0, 0) });
+                Load += (s, e) => _ = LoadDrivesAsync();
                 _autoProtect.SetSilently(SafeIsAutoEnabled());
                 _autoProtect.CheckedChanged += (s, e) => ToggleAutoProtection();
                 Load += (s, e) =>
                 {
                     _watcher = new DeviceWatcher(this);
-                    _watcher.DrivesChanged += () => BeginInvoke(new Action(LoadDrives));
+                    _watcher.DrivesChanged += () => BeginInvoke(new Action(() => _ = LoadDrivesAsync()));
                     _watcher.DriveArrived += root =>
                     {
-                        LoadDrives();
-                        SelectDrive(root);
-                        if (_page == RepairIndex && !_repair.Busy) _ = _repair.ScanAsync();
+                        // pendant un travail, la nouvelle clé s'ajoute à la fin, sans prendre la place du disque en cours
+                        if (!AnyBusy) _arrived = root;
+                        _ = LoadDrivesAsync();
                     };
                 };
                 FormClosed += (s, e) => _watcher?.Dispose();
@@ -112,12 +114,7 @@ namespace MareyaUSBFix.UI
                     catch { /* réessayé au prochain lancement */ }
                     await System.Threading.Tasks.Task.Run(() => Updater.RemoveOldVersion());
                     _release = await UpdateCheck.LatestAsync();
-                    if (_release != null && UpdateCheck.IsNewer(_release.Version, Theme.Version) && !IsDisposed)
-                    {
-                        _update.Text = "Installer la version " + _release.Version;
-                        _update.Visible = true;
-                        _update.Location = new Point(_refresh.Left - _update.Width - 10, 0);
-                    }
+                    if (_release != null && UpdateCheck.IsNewer(_release.Version, Theme.Version) && !IsDisposed) OfferUpdate(_release);
                 };
             }
             ShowPage(0);
@@ -234,7 +231,7 @@ namespace MareyaUSBFix.UI
         // ---------- Lecteurs (tuiles) ----------
 
         /// <summary>« Actualiser » : agit sur la page affichée et le montre (sinon on croit que rien ne s'est passé).</summary>
-        private void RefreshCurrentPage()
+        private async void RefreshCurrentPage()
         {
             string done;
             switch (_page)
@@ -245,7 +242,7 @@ namespace MareyaUSBFix.UI
                 case CleanupIndex: if (_cleanup.Busy) return; _ = _cleanup.ReloadAsync(); done = "Analyse relancée."; break;
                 default:
                     if (AnyBusy) return;
-                    LoadDrives();
+                    await LoadDrivesAsync();
                     int n = _tiles.Controls.OfType<DriveTile>().Count();
                     if (_page == QuarantineIndex) _quarantine.Reload();
                     if (_page == BackupIndex) _ = _backup.ReloadAsync();
@@ -273,37 +270,60 @@ namespace MareyaUSBFix.UI
             _flashTimer.Start();
         }
 
-        private void LoadDrives()
+        private int _drivesRun;
+        private bool _drivesChanged;   // un disque a été branché ou retiré pendant un travail
+        private string _arrived;       // clé qui vient d'être branchée : à sélectionner dès qu'elle est lue
+
+        /// <summary>
+        /// Lit la liste des disques sans figer la fenêtre : un disque en panne peut mettre des dizaines de
+        /// secondes à répondre. Les autres s'affichent sans l'attendre.
+        /// </summary>
+        private async System.Threading.Tasks.Task LoadDrivesAsync()
         {
-            var drives = new List<DriveEntry>();
-            foreach (var d in DriveInfo.GetDrives())
+            if (AnyBusy) { _drivesChanged = true; return; }
+            int run = ++_drivesRun;
+            var reads = DriveInfo.GetDrives().Select(d => System.Threading.Tasks.Task.Run(() => ReadDrive(d))).ToArray();
+            var all = System.Threading.Tasks.Task.WhenAll(reads);
+            if (await System.Threading.Tasks.Task.WhenAny(all, System.Threading.Tasks.Task.Delay(5000)) != all)
             {
-                try
-                {
-                    if (!d.IsReady || (d.DriveType != DriveType.Removable && d.DriveType != DriveType.Fixed)) continue;
-                    bool sys = DriveScanner.IsSystemDrive(d.RootDirectory.FullName);
-                    bool removable = d.DriveType == DriveType.Removable;
-                    string kind = sys ? "Disque de Windows"
-                                : DiskHealth.DescribeKind(d.RootDirectory.FullName, removable)
-                                  ?? (removable ? "Clé USB / carte mémoire" : "Disque dur");
-                    drives.Add(new DriveEntry
-                    {
-                        Root = d.RootDirectory.FullName,
-                        Name = string.IsNullOrWhiteSpace(d.VolumeLabel) ? (sys ? "Windows" : "Sans nom") : d.VolumeLabel,
-                        Kind = kind,
-                        Total = d.TotalSize, Free = d.AvailableFreeSpace,
-                        // carte SD ou clé déclarée « fixe » par Windows : traitée comme un support amovible
-                        IsRemovable = removable || kind.StartsWith("Carte") || kind == "Clé USB", IsSystem = sys
-                    });
-                }
-                catch { /* lecteur indisponible */ }
+                if (run != _drivesRun || IsDisposed) return;
+                if (AnyBusy) { _drivesChanged = true; return; }
+                ShowTiles(reads.Where(r => r.IsCompleted && r.Result != null).Select(r => r.Result));
+                await all;
             }
-            // clés USB d'abord, puis disques, le disque de Windows en dernier
-            ShowTiles(drives.OrderBy(d => d.IsSystem).ThenBy(d => !d.IsRemovable).ThenBy(d => d.Root).ToList());
+            if (run != _drivesRun || IsDisposed) return;
+            if (AnyBusy) { _drivesChanged = true; return; }
+            ShowTiles(all.Result.Where(d => d != null));
         }
 
-        private void ShowTiles(List<DriveEntry> drives)
+        /// <summary>null si le lecteur n'est pas utilisable (vide, CD, réseau, illisible).</summary>
+        private static DriveEntry ReadDrive(DriveInfo d)
         {
+            try
+            {
+                if (!d.IsReady || (d.DriveType != DriveType.Removable && d.DriveType != DriveType.Fixed)) return null;
+                bool sys = DriveScanner.IsSystemDrive(d.RootDirectory.FullName);
+                bool removable = d.DriveType == DriveType.Removable;
+                string kind = sys ? "Disque de Windows"
+                            : DiskHealth.DescribeKind(d.RootDirectory.FullName, removable)
+                              ?? (removable ? "Clé USB / carte mémoire" : "Disque dur");
+                return new DriveEntry
+                {
+                    Root = d.RootDirectory.FullName,
+                    Name = string.IsNullOrWhiteSpace(d.VolumeLabel) ? (sys ? "Windows" : "Sans nom") : d.VolumeLabel,
+                    Kind = kind,
+                    Total = d.TotalSize, Free = d.AvailableFreeSpace,
+                    // carte SD ou clé déclarée « fixe » par Windows : traitée comme un support amovible
+                    IsRemovable = removable || kind.StartsWith("Carte") || kind == "Clé USB", IsSystem = sys
+                };
+            }
+            catch { return null; /* lecteur indisponible */ }
+        }
+
+        private void ShowTiles(IEnumerable<DriveEntry> found)
+        {
+            // clés USB d'abord, puis disques, le disque de Windows en dernier
+            var drives = found.OrderBy(d => d.IsSystem).ThenBy(d => !d.IsRemovable).ThenBy(d => d.Root).ToList();
             string previous = _selected?.Root;
             _tiles.SuspendLayout();
             _tiles.Controls.Clear();
@@ -318,9 +338,12 @@ namespace MareyaUSBFix.UI
             _tiles.ResumeLayout();
             LayoutTiles();
 
-            var keep = drives.FirstOrDefault(d => string.Equals(d.Root, previous, StringComparison.OrdinalIgnoreCase))
+            var arrived = drives.FirstOrDefault(d => string.Equals(d.Root, _arrived, StringComparison.OrdinalIgnoreCase));
+            if (arrived != null) _arrived = null;
+            var keep = arrived ?? drives.FirstOrDefault(d => string.Equals(d.Root, previous, StringComparison.OrdinalIgnoreCase))
                        ?? drives.FirstOrDefault(d => d.IsRemovable) ?? drives.FirstOrDefault(d => !d.IsSystem) ?? drives.FirstOrDefault();
             SelectDrive(keep?.Root, force: true);
+            if (arrived != null && _page == RepairIndex) _ = _repair.ScanAsync();
         }
 
         private void SelectDrive(string root, bool force = false)
@@ -356,11 +379,46 @@ namespace MareyaUSBFix.UI
         private void OnBusyChanged()
         {
             bool busy = AnyBusy;
+            if (!_demo) KeepAwake(busy);
+            if (!busy && _closing) { BeginInvoke(new Action(Close)); return; }
+            if (!busy && _drivesChanged) { _drivesChanged = false; BeginInvoke(new Action(() => _ = LoadDrivesAsync())); }
             _refresh.Enabled = !busy;
             foreach (var t in _tiles.Controls.OfType<DriveTile>()) t.Enabled = !busy || t.Selected;
         }
 
+        // ---------- Travaux longs : ni veille, ni fermeture par erreur ----------
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        private static extern uint SetThreadExecutionState(uint flags);
+
+        /// <summary>Un test, une sauvegarde ou un effacement peut durer des heures : Windows ne doit pas s'endormir au milieu.</summary>
+        private static void KeepAwake(bool on) => SetThreadExecutionState(on ? 0x80000001u : 0x80000000u);
+
+        private bool _closing;
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (!_demo && AnyBusy && !_closing)
+            {
+                bool user = e.CloseReason == CloseReason.UserClosing;
+                if (user && MessageBox.Show(this, "Un travail est en cours sur un disque.\n\nFermer maintenant l'arrête avant la fin. Fermer quand même ?", "Mareya USB Fix",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) { e.Cancel = true; return; }
+                _diagnostic.CancelWork(); _wipe.CancelWork(); _recovery.CancelWork(); _backup.CancelWork();
+                // laisser le travail s'arrêter proprement (fichiers de test supprimés…) ; la fenêtre se ferme juste après
+                if (user && AnyBusy) { _closing = true; e.Cancel = true; Text = "Mareya USB Fix — arrêt en cours…"; return; }
+            }
+            base.OnFormClosing(e);
+        }
+
         // ---------- Mise à jour en un clic ----------
+
+        private void OfferUpdate(ReleaseInfo release)
+        {
+            _release = release;
+            _update.Text = "Installer la version " + release.Version;
+            _update.Visible = true;
+            _update.Location = new Point(_refresh.Left - _update.Width - 10, 0);
+        }
 
         private async System.Threading.Tasks.Task UpdateAsync()
         {
@@ -499,6 +557,31 @@ namespace MareyaUSBFix.UI
                     await Wait(form._backup.RunAsync(), "sauvegarde-copie");
                     if (form._backup.LastResult?.Success != true) problems.Add("sauvegarde non réussie : " + string.Join(" / ", form._backup.LastResult?.Errors ?? new List<string> { "non lancée" }));
 
+                    // registre ouvert dans Excel : rien ne doit se perdre
+                    string registry = WorkshopLog.FilePath;
+                    WorkshopLog.Add("Essai", "avant", "ok");
+                    using (new FileStream(registry, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        WorkshopLog.Add("Essai", "pendant", "ok");
+                        WorkshopLog.Add("Essai", "pendant", "ok"); // la même : ignorée
+                        if (WorkshopLog.Read().Count(x => x.Device == "pendant") != 1) problems.Add("registre verrouillé : intervention perdue ou en double");
+                    }
+                    if (WorkshopLog.Read().Count(x => x.Device == "pendant") != 1 || !File.ReadAllText(registry).Contains("pendant")) problems.Add("registre : intervention en attente non rangée");
+
+                    // clé branchée pendant un travail : le disque choisi ne change pas, la liste se met à jour après
+                    var scanning = form._recovery.ScanAsync(true);
+                    if (form._recovery.Busy)
+                    {
+                        await form.LoadDrivesAsync();
+                        if (!form._drivesChanged || !string.Equals(form._selected?.Root, drive, StringComparison.OrdinalIgnoreCase)) problems.Add("liste des disques modifiée pendant un travail");
+                    }
+                    else problems.Add("recherche non lancée");
+                    await Wait(scanning, "recuperation-approfondie");
+                    if (form._drivesChanged) problems.Add("liste des disques non relue après le travail");
+                    form.ShowPage(AboutIndex);
+                    await Wait(System.Threading.Tasks.Task.Delay(300), "a-propos");
+                    form.ShowPage(QuarantineIndex);
+                    await Wait(System.Threading.Tasks.Task.Delay(300), "quarantaine");
                     form.ShowPage(CleanupIndex);
                     while (form._cleanup.Busy) await System.Threading.Tasks.Task.Delay(50);
                     await Wait(form._cleanup.ReloadAsync(), "nettoyage");
@@ -514,6 +597,15 @@ namespace MareyaUSBFix.UI
                 };
                 Application.Run(form); // vraie boucle de messages, comme à l'usage
             }
+            // dossiers ajoutés à la main : jamais le disque de Windows entier, jamais deux dossiers mélangés
+            string a = Path.Combine(folder, "un", "Compta"), b = Path.Combine(folder, "deux", "Compta");
+            var one = Backup.Custom(a, new BackupSource[0]);
+            if (Backup.Custom(b, new[] { one }).Label != "Compta (2)") problems.Add("sauvegarde : deux dossiers du même nom mélangés");
+            foreach (string refused in new[] { @"C:\", Path.Combine(a, "2026"), @"\\serveur\partage" })
+                try { Backup.Custom(refused, new[] { one }); problems.Add("sauvegarde : dossier accepté à tort : " + refused); }
+                catch (ArgumentException) { /* refus attendu */ }
+            if (WorkshopLog.IsProblem("Aucune erreur · 20 / 30 Mo/s") || !WorkshopLog.IsProblem("FAUX : capacité réelle ≈ 64 Go") || !WorkshopLog.IsProblem("L'ordinateur s'est éteint : batterie défectueuse ou incompatible"))
+                problems.Add("registre : mauvaise couleur");
             if (DiskHealth.SamePhysicalDisk(@"C:\", drive)) problems.Add("disques différents pris pour un seul");
             if (!DiskHealth.SamePhysicalDisk(@"C:\", @"C:\")) problems.Add("même disque non reconnu");
             return problems;
@@ -530,6 +622,7 @@ namespace MareyaUSBFix.UI
                 {
                     form.ShowPage(i);
                     if (i == DiagnosticIndex) form.SelectDrive(@"C:\", force: false);
+                    if (i == WipeIndex) { form.SelectDrive(@"E:\", force: false); form._wipe.LoadDemo(); }
                     if (i == BackupIndex) { form.SelectDrive(@"F:\", force: false); form._backup.LoadDemo(); }
                     for (int k = 0; k < 10; k++) { Application.DoEvents(); System.Threading.Thread.Sleep(30); }
                     if (i == DiagnosticIndex) form._diagnostic.LoadDemo();

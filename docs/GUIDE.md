@@ -51,7 +51,8 @@ non cochés** : cochez-les puis cliquez sur **Réparer la sélection** pour les 
 Les éléments retirés de la clé (raccourcis piégés, scripts du virus…) ne sont pas effacés : ils
 sont déplacés dans le dossier **« Quarantaine Mareya USB Fix »** à la racine, rangés par date et
 rendus inoffensifs (extension `.quarantaine`). Si un élément vous appartenait, déplacez-le hors de
-ce dossier et retirez `.quarantaine` de son nom. Quand tout va bien, vous pouvez supprimer ce dossier.
+ce dossier et retirez `.quarantaine` de son nom. Quand le client a vérifié ses fichiers, la page
+**Quarantaine** permet de supprimer définitivement les éléments cochés.
 
 Il en va de même pour ce qui est retiré de l'**ordinateur** (scripts, lancements automatiques,
 tâches planifiées) : ouvrez la page **Quarantaine** et choisissez la tuile **C:** pour les remettre
@@ -117,9 +118,10 @@ ASMedia, Realtek…), le logiciel le signale : ce sont des indices fréquents de
 
 **Test complet** : détecte les **fausses clés et faux disques** (par exemple une
 « 1 To » qui n'a que 32 Go). Le logiciel remplit l'**espace libre** de données de test, les relit
-sans passer par la mémoire de Windows, et vérifie chaque octet. Vos fichiers ne sont pas touchés et
+sans passer par la mémoire de Windows, et vérifie chaque octet. Sur un support authentique, vos fichiers ne sont pas touchés et
 les fichiers de test sont supprimés à la fin, même si vous arrêtez le test. Pour vérifier toute la
-capacité annoncée, testez la clé **vide**. Le test peut être long (≈ 1 h pour une clé USB 2.0 de 64 Go).
+capacité annoncée, testez la clé **vide** : sinon, le logiciel annonce seulement la capacité prouvée.
+**Copiez d'abord les fichiers présents** : si la clé est fausse, le test peut les abîmer. Le test peut être long (≈ 1 h pour une clé USB 2.0 de 64 Go).
 
 **Test de vitesse (rapide)** : écrit et relit 256 Mo pour mesurer la vitesse réelle.
 
@@ -139,6 +141,7 @@ Chaque intervention s'y inscrit toute seule : désinfection, analyse, diagnostic
 fiche PC, effacement (date, appareil, client si vous avez fait un rapport, résultat). Le fichier
 **« Registre atelier Mareya.csv »** est rangé à côté du logiciel : si vous le lancez depuis votre clé
 technicien, le registre voyage avec elle. « Ouvrir dans Excel » pour trier, filtrer ou imprimer.
+Le bouton **Ajouter** note une intervention faite à la main (écran changé, Windows installé, vente…).
 
 ## 6 quater. Récupérer des fichiers supprimés (page « Récupération »)
 
@@ -167,6 +170,7 @@ insister peut l'achever.
 
 Choisissez le disque externe qui recevra la copie, vérifiez les dossiers cochés (Bureau, Documents,
 Images, Vidéos, Musique, Téléchargements et OneDrive de chaque utilisateur), puis **Sauvegarder**.
+**Ajouter un dossier** permet d'inclure un autre dossier : comptabilité, logiciel métier, disque de données…
 Si le PC du client ne démarre plus, branchez son disque sur le vôtre : ses dossiers apparaissent aussi.
 
 Chaque fichier copié est **relu sur le disque de destination et comparé à l'original**. Les originaux ne
@@ -174,7 +178,7 @@ sont jamais modifiés. La copie est rangée dans **« Sauvegarde Mareya »**, av
 fichiers non copiés (ouverts dans un logiciel, illisibles…). Un dossier marqué **« INCOMPLÈTE »** ou
 **« en cours »** n'est pas une sauvegarde complète.
 
-Ne sont pas inclus : les fichiers rangés ailleurs que dans ces dossiers, les logiciels, les mots de
+Ne sont pas inclus : les fichiers rangés ailleurs, si vous n'avez pas ajouté leur dossier, les logiciels, les mots de
 passe et favoris des navigateurs, et les fichiers OneDrive présents seulement en ligne.
 
 ## 6 sexies. Nettoyer le PC (page « Nettoyage »)
@@ -218,7 +222,8 @@ même modèle : si elle y marche, c'est le premier PC ou son connecteur qui est 
 
 La configuration de l'ordinateur s'affiche en quelques secondes : modèle et n° de série, processeur,
 mémoire (type, vitesse, emplacements utilisés), disques et **santé du disque**, batterie, carte
-graphique, écran, Windows et son **activation**. « Fiche à envoyer » crée une image aux couleurs de
+graphique, écran, Windows et son **activation**. Le contrôle **Windows 11** dit si le PC peut le recevoir
+officiellement, et sinon pourquoi (processeur, puce TPM, mémoire, mode de démarrage). « Fiche à envoyer » crée une image aux couleurs de
 Mareya Group, avec si vous voulez le **prix** et la **garantie** : idéale pour vendre un PC d'occasion
 (WhatsApp, impression, à coller sur la machine). Lancez le logiciel depuis une clé USB : rien n'est installé.
 

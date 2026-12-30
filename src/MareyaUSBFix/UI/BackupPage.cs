@@ -13,6 +13,8 @@ namespace MareyaUSBFix.UI
     {
         internal const string BackupIcon = "\uE74E";
         private readonly ModernButton _run = new ModernButton("Sauvegarder", ButtonKind.Primary, BackupIcon);
+        private readonly ModernButton _add = new ModernButton("Ajouter un dossier", ButtonKind.Secondary, Theme.Icons.Folder);
+        private readonly List<BackupSource> _custom = new List<BackupSource>();
         private readonly ModernButton _open = new ModernButton("Ouvrir la sauvegarde", ButtonKind.Secondary, Theme.Icons.Folder) { Visible = false };
         private DriveEntry _drive;
         private List<BackupSource> _sources = new List<BackupSource>();
@@ -22,9 +24,10 @@ namespace MareyaUSBFix.UI
 
         public BackupPage()
         {
-            Actions.Controls.AddRange(new Control[] { _run, Stop, _open });
+            Actions.Controls.AddRange(new Control[] { _run, Stop, _add, _open });
             Content.Title = "Dossiers à sauvegarder";
             List.EmptyText = "Recherche des dossiers personnels…";
+            _add.Click += (s, e) => AddFolder();
             _run.Click += async (s, e) => await RunAsync();
             _open.Click += (s, e) => { try { System.Diagnostics.Process.Start("explorer.exe", "\"" + _last.Folder + "\""); } catch (System.ComponentModel.Win32Exception) { } };
             List.RowChecked += r => { string p = ((BackupSource)r.Tag).Path; if (r.Checked) _unchecked.Remove(p); else _unchecked.Add(p); };
@@ -46,6 +49,7 @@ namespace MareyaUSBFix.UI
             int run = ++_loading;
             var found = await Task.Run(() => Backup.FindSources());
             if (run != _loading || Busy) return;
+            found.AddRange(_custom.Where(c => System.IO.Directory.Exists(c.Path)));
             _sources = found;
             foreach (var s in found) s.Files = -1; // pas encore mesuré
             ShowSources();
@@ -57,6 +61,17 @@ namespace MareyaUSBFix.UI
                 s.Bytes = m.Bytes; s.Files = m.Files; s.OnlineOnly = m.OnlineOnly;
                 ShowSources();
             }
+        }
+
+        private void AddFolder()
+        {
+            using (var dlg = new FolderBrowserDialog { Description = "Choisissez un dossier à ajouter à la sauvegarde (comptabilité, logiciel métier, disque de données…).", ShowNewFolderButton = false })
+            {
+                if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
+                try { _custom.Add(Backup.Custom(dlg.SelectedPath, _sources)); }
+                catch (ArgumentException ex) { MessageBox.Show(FindForm(), ex.Message, "Sauvegarde", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            }
+            _ = ReloadAsync();
         }
 
         private bool Usable(BackupSource s) => s.Files > 0 && !string.Equals(s.Root, _drive?.Root, StringComparison.OrdinalIgnoreCase);
@@ -87,6 +102,7 @@ namespace MareyaUSBFix.UI
         {
             var chosen = Chosen();
             _run.Enabled = !Busy && _drive != null && chosen.Count > 0 && !_sources.Any(s => s.Files < 0) && chosen.Sum(s => s.Bytes) < _drive.Free;
+            _add.Enabled = !Busy;
             if (Busy) _open.Visible = false;
         }
 

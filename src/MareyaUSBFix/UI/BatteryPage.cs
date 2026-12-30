@@ -121,7 +121,7 @@ namespace MareyaUSBFix.UI
             var t = r.Test;
             int? h = t?.MeasuredHealth ?? b.HealthPercent;
             bool declared = t?.MeasuredHealth == null;
-            Color? tone = t != null ? BatteryTestForm.ColorOf(t.Verdict) : h >= 80 ? Theme.PrimaryDark : (Color?)null; // pas de vert sans test
+            Color? tone = t != null ? BatteryTestForm.ColorOf(t.Verdict) : !h.HasValue ? Theme.Muted : h >= 80 ? Theme.PrimaryDark : h >= 60 ? Theme.Warning : Theme.Danger; // pas de vert sans test
 
             _gauge.Set(h, !h.HasValue ? "inconnue" : !declared ? "mesurée" : t?.Verdict == BatteryTestVerdict.Bad ? "déclarée à tort" : "déclarée", tone);
             _gaugeTitle.Text = !h.HasValue ? "Santé de la batterie : inconnue" : declared ? $"Santé déclarée : {h} %" : $"Santé mesurée : {h} %";

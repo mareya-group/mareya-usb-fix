@@ -57,6 +57,37 @@ namespace MareyaUSBFix.Core
             catch { return false; }
         }
 
+        // Excel verrouille le fichier tant qu'il est ouvert : les interventions attendent ici, puis rejoignent le registre
+        private static string PendingPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MareyaUSBFix", "registre-en-attente.csv");
+        private static readonly Dictionary<string, DateTime> Recent = new Dictionary<string, DateTime>();
+
+        private static void Append(string path, IEnumerable<string> rows)
+        {
+            bool isNew = !File.Exists(path) || new FileInfo(path).Length == 0;
+            using (var w = new StreamWriter(path, append: true, encoding: new UTF8Encoding(isNew)))
+            {
+                if (isNew) w.WriteLine(string.Join(";", Header));
+                foreach (string r in rows) w.WriteLine(r);
+            }
+        }
+
+        /// <summary>Range dans le registre les interventions notées pendant qu'Excel le bloquait.</summary>
+        private static void FlushPending()
+        {
+            if (!File.Exists(PendingPath)) return;
+            var rows = File.ReadAllLines(PendingPath, Encoding.UTF8).Skip(1).Where(l => l.Length > 0).ToList();
+            if (rows.Count > 0) Append(FilePath, rows);
+            File.Delete(PendingPath);
+        }
+
+        /// <summary>Un résultat à surligner en rouge dans la liste.</summary>
+        public static bool IsProblem(string result)
+        {
+            string r = " " + (result ?? "").ToLowerInvariant();
+            if (r.Contains("aucune erreur")) r = r.Replace("aucune erreur", "");
+            return new[] { "faux", "erreur", "remplacer", "verrou", "défaut", "défectueu", "risque de panne", "n'alimente pas", "vide beaucoup trop vite", "incompl", "encore présent", "instable", "capacité réelle : ", "arrêté" }.Any(r.Contains);
+        }
+
         private static readonly string[] Header = { "Date", "Heure", "Intervention", "Appareil", "Client", "Résultat", "Ordinateur" };
 
         public static void Add(string type, string device, string result, string client = null)
@@ -65,14 +96,18 @@ namespace MareyaUSBFix.Core
             {
                 lock (Gate)
                 {
-                    string path = FilePath;
-                    bool isNew = !File.Exists(path) || new FileInfo(path).Length == 0;
                     var now = DateTime.Now;
+                    // rouvrir une page relance l'analyse : ne pas inscrire dix fois la même chose
+                    string key = type + "|" + device + "|" + result;
+                    if (client == null && Recent.TryGetValue(key, out var before) && (now - before).TotalMinutes < 60) return;
+                    Recent[key] = now;
                     var cols = new[] { now.ToString("dd/MM/yyyy"), now.ToString("HH:mm"), type, device, client ?? "", result, Environment.MachineName };
-                    using (var w = new StreamWriter(path, append: true, encoding: new UTF8Encoding(isNew)))
+                    string row = string.Join(";", cols.Select(Csv));
+                    try { FlushPending(); Append(FilePath, new[] { row }); }
+                    catch (IOException)
                     {
-                        if (isNew) w.WriteLine(string.Join(";", Header));
-                        w.WriteLine(string.Join(";", cols.Select(Csv)));
+                        Directory.CreateDirectory(Path.GetDirectoryName(PendingPath));
+                        Append(PendingPath, new[] { row });
                     }
                 }
             }
@@ -87,7 +122,8 @@ namespace MareyaUSBFix.Core
             {
                 lock (Gate)
                 {
-                    string path = FilePath;
+                    try { FlushPending(); } catch (IOException) { /* registre ouvert dans Excel */ }
+                    string path = File.Exists(PendingPath) ? PendingPath : FilePath;
                     if (!File.Exists(path)) return;
                     var lines = File.ReadAllLines(path, Encoding.UTF8).ToList();
                     if (lines.Count < 2) return;
@@ -108,13 +144,13 @@ namespace MareyaUSBFix.Core
             var list = new List<WorkshopEntry>();
             try
             {
-                string path = FilePath;
-                if (!File.Exists(path)) return list;
-                string[] lines;
-                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                using (var r = new StreamReader(fs, Encoding.UTF8))
-                    lines = r.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-                foreach (var line in lines.Skip(1))
+                lock (Gate) { try { FlushPending(); } catch (IOException) { /* toujours ouvert dans Excel */ } }
+                var lines = new List<string>();
+                foreach (string path in new[] { FilePath, PendingPath }.Where(File.Exists))
+                    using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    using (var r = new StreamReader(fs, Encoding.UTF8))
+                        lines.AddRange(r.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries).Skip(1));
+                foreach (var line in lines)
                 {
                     var c = Parse(line);
                     if (c.Count < 6) continue;

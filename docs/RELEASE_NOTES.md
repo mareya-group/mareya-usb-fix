@@ -2,6 +2,17 @@
 
 Supprime le virus « raccourci » des clés USB et disques durs, et récupère vos fichiers cachés.
 
+### Nouveautés de la 1.13 : chaque page revue
+
+- **Fiche PC** : le PC est-il compatible avec Windows 11 ?
+- **Sauvegarde** : ajout du dossier de votre choix. **Registre** : ajout d'une intervention à la main.
+- **Quarantaine** : suppression définitive des éléments cochés. **À propos** : recherche de mise à jour.
+- Une clé branchée pendant un travail ne change plus le disque sélectionné.
+- L'ordinateur ne se met plus en veille pendant un test, une sauvegarde ou un effacement, et la fermeture demande confirmation.
+- Un disque en panne ne fige plus la fenêtre au démarrage.
+- Le registre ne perd plus d'intervention quand il est ouvert dans Excel.
+- « Authentique » n'est annoncé que si tout le support a pu être testé.
+
 ### Nouveautés de la 1.12
 
 - **Test réel de la batterie** : chargeur débranché, PC à fond. Si le PC s'éteint, le résultat s'affiche à la réouverture.

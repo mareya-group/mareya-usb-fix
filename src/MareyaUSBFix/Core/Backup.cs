@@ -87,6 +87,25 @@ namespace MareyaUSBFix.Core
             return list;
         }
 
+        public const string OtherFolders = "Autres dossiers";
+
+        /// <summary>Dossier choisi à la main (comptabilité, logiciel métier…). Lève une exception explicative s'il ne convient pas.</summary>
+        public static BackupSource Custom(string path, IEnumerable<BackupSource> existing)
+        {
+            path = Path.GetFullPath(path);
+            if (path.StartsWith(@"\\")) throw new ArgumentException("Les dossiers réseau ne sont pas pris en charge.");
+            bool whole = path.TrimEnd('\\').Length == 2;
+            if (whole && string.Equals(path.Substring(0, 2), Environment.SystemDirectory.Substring(0, 2), StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Choisissez un dossier : le disque de Windows entier ne peut pas être sauvegardé d'ici.");
+            string Slash(string p) => p.TrimEnd('\\') + "\\";
+            var parent = existing.FirstOrDefault(s => Slash(path).StartsWith(Slash(s.Path), StringComparison.OrdinalIgnoreCase));
+            if (parent != null) throw new ArgumentException($"Ce dossier est déjà dans la liste, avec « {parent.Label} » de {parent.User}.");
+            string name = whole ? "Disque " + path[0] : Path.GetFileName(path.TrimEnd('\\')), label = name;
+            // deux dossiers du même nom ne doivent jamais se mélanger dans la sauvegarde
+            for (int i = 2; existing.Any(s => s.User == OtherFolders && s.Label.Equals(label, StringComparison.OrdinalIgnoreCase)); i++) label = $"{name} ({i})";
+            return new BackupSource { User = OtherFolders, Label = label, Path = path };
+        }
+
         public static void Measure(BackupSource s, CancellationToken token)
         {
             s.Bytes = 0; s.Files = 0; s.OnlineOnly = 0;
@@ -261,7 +280,10 @@ namespace MareyaUSBFix.Core
                 foreach (var e in entries)
                 {
                     if ((e.Attributes & FileAttributes.ReparsePoint) != 0) continue; // liens (« Ma musique »…) : déjà copiés à leur vraie place
-                    if (e is DirectoryInfo sub) stack.Push(sub);
+                    if (e is DirectoryInfo sub)
+                    {
+                        if (!sub.Name.Equals("$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase) && !sub.Name.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase)) stack.Push(sub);
+                    }
                     else if (!e.Name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase) && !e.Name.Equals("Thumbs.db", StringComparison.OrdinalIgnoreCase)) yield return (FileInfo)e;
                 }
             }

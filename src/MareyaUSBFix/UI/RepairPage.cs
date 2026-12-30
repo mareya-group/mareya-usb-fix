@@ -89,6 +89,8 @@ namespace MareyaUSBFix.UI
             _drive = drive;
             _findings = new List<Finding>();
             _lastReport = null;
+            _partial = false;
+            _list.EmptyText = "Les éléments trouvés s'afficheront ici.";
             _list.Clear();
             _log.Clear();
             if (drive == null)
@@ -99,6 +101,18 @@ namespace MareyaUSBFix.UI
             else
                 _banner.Set(BannerKind.Info, $"Disque {drive.Letter} « {drive.Name} » sélectionné.", "Cliquez sur « Analyser » pour rechercher le virus raccourci.");
             UpdateButtons();
+        }
+
+        private bool _partial;
+
+        private List<Finding> ScanAll(string root, bool withSystem)
+        {
+            var all = new List<Finding>();
+            if (withSystem) all.AddRange(new SystemCleaner().Scan(LogFromWorker));
+            var scanner = new DriveScanner(root);
+            all.AddRange(scanner.Scan(LogFromWorker));
+            _partial = scanner.Partial;
+            return all;
         }
 
         public async Task ScanAsync()
@@ -112,13 +126,7 @@ namespace MareyaUSBFix.UI
             bool withSystem = _includeSystem.Checked;
             try
             {
-                _findings = await Task.Run(() =>
-                {
-                    var all = new List<Finding>();
-                    if (withSystem) all.AddRange(new SystemCleaner().Scan(LogFromWorker));
-                    all.AddRange(new DriveScanner(d.Root).Scan(LogFromWorker));
-                    return all;
-                });
+                _findings = await Task.Run(() => ScanAll(d.Root, withSystem));
                 _scannedRoot = d.Root;
                 ShowFindings();
                 _lastReport = null;
@@ -166,24 +174,24 @@ namespace MareyaUSBFix.UI
                 catch (Exception ex) { Log("Rapport non enregistré : " + ex.Message); }
 
                 bool withSystem = _includeSystem.Checked;
-                _findings = await Task.Run(() =>
-                {
-                    var all = new List<Finding>();
-                    if (withSystem) all.AddRange(new SystemCleaner().Scan(LogFromWorker));
-                    all.AddRange(new DriveScanner(root).Scan(LogFromWorker));
-                    return all;
-                });
+                _findings = await Task.Run(() => ScanAll(root, withSystem));
                 ShowFindings();
 
-                int left = _findings.Count(f => f.Severity == Severity.Malicious);
+                // encore là : ceux qui ont résisté, et ceux que l'utilisateur avait choisi de garder
+                var tried = new HashSet<string>(selected.Select(f => f.Location), StringComparer.OrdinalIgnoreCase);
+                int left = _findings.Count(f => f.Severity == Severity.Malicious && tried.Contains(f.Location));
+                int skipped = _findings.Count(f => f.Severity == Severity.Malicious) - left;
                 if (drive != null)
                 {
-                    _lastReport = MakeReport(drive, selected, left, 0);
+                    _lastReport = MakeReport(drive, selected, left + skipped, 0);
                     int bad = selected.Count(f => f.Severity == Severity.Malicious);
-                    WorkshopLog.Add("Désinfection", Describe(drive), left == 0 ? $"{bad} élément(s) malveillant(s) retiré(s), fichiers récupérés" : $"{left} élément(s) non retiré(s)");
+                    WorkshopLog.Add("Désinfection", Describe(drive), left + skipped > 0 ? $"{left + skipped} élément(s) malveillant(s) encore présent(s)"
+                        : bad > 0 ? $"{bad} élément(s) malveillant(s) retiré(s), fichiers récupérés" : $"{selected.Count} élément(s) douteux traité(s), aucun virus");
                 }
                 UpdateButtons();
-                if (left == 0)
+                if (left == 0 && skipped > 0)
+                    _banner.Set(BannerKind.Warning, $"{skipped} élément(s) du virus n'étaient pas cochés : ils sont toujours là.", "Tant qu'ils restent, la clé peut se réinfecter. Cochez-les puis relancez la réparation.");
+                else if (left == 0)
                 {
                     _banner.Set(BannerKind.Success, "Réparation terminée : vos fichiers sont de nouveau visibles.",
                         "Les éléments retirés sont en quarantaine (menu « Quarantaine » ; tuile C: pour ceux de l'ordinateur).");
@@ -241,7 +249,8 @@ namespace MareyaUSBFix.UI
             if (_findings.Count == 0)
             {
                 _list.EmptyText = "Aucun problème trouvé.";
-                _banner.Set(BannerKind.Success, "Aucun virus trouvé : ce lecteur est propre.", "Vous pouvez le vacciner pour mieux le protéger.");
+                if (_partial) _banner.Set(BannerKind.Info, "Aucun virus trouvé dans la partie analysée.", "Ce disque a plus de 300 000 fichiers : la racine, où se cache ce virus, est vérifiée, mais pas tous les sous-dossiers.");
+                else _banner.Set(BannerKind.Success, "Aucun virus trouvé : ce lecteur est propre.", "Vous pouvez le vacciner pour mieux le protéger.");
             }
             else if (bad > 0)
                 _banner.Set(BannerKind.Danger, $"Virus détecté : {bad} élément(s) à corriger" + (doubt > 0 ? $", {doubt} à vérifier." : "."),
@@ -270,8 +279,8 @@ namespace MareyaUSBFix.UI
             else
             {
                 rep.Tone = left == 0 ? ReportTone.Good : ReportTone.Warning;
-                rep.Verdict = left == 0 ? "Virus supprimé, fichiers récupérés" : $"{left} élément(s) n'ont pas pu être retirés";
-                rep.VerdictDetail = left == 0 ? "Les fichiers cachés par le virus sont de nouveau visibles." : "Une seconde intervention est nécessaire.";
+                rep.Verdict = left > 0 ? $"{left} élément(s) malveillant(s) encore présent(s)" : bad > 0 ? "Virus supprimé, fichiers récupérés" : "Aucun virus, éléments douteux traités";
+                rep.VerdictDetail = left > 0 ? "Une seconde intervention est nécessaire." : bad > 0 ? "Les fichiers cachés par le virus sont de nouveau visibles." : "Les éléments cochés ont été traités.";
                 rep.Row("Éléments malveillants retirés", bad.ToString());
                 foreach (var g in removed.GroupBy(f => f.Category).OrderByDescending(g => g.Count()))
                     rep.Row(g.Key, g.Count().ToString());

@@ -43,7 +43,7 @@ namespace MareyaUSBFix.UI
             // Tests guidés (le technicien teste, le logiciel note)
             var tests = new Card { Dock = DockStyle.Fill, Padding = new Padding(16, 12, 16, 10), Margin = new Padding(0, 0, 0, 14) };
             var tflow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Color.White };
-            var tLabel = new Label { Text = "Tests guidés :", AutoSize = true, Font = Theme.Bold, ForeColor = Theme.Text, Margin = new Padding(0, 10, 8, 0) };
+            var tLabel = new Label { Text = "Tests :", AutoSize = true, Font = Theme.Bold, ForeColor = Theme.Text, Margin = new Padding(0, 10, 8, 0) };
             var bKey = new ModernButton("Clavier", ButtonKind.Secondary, "\uE765");
             var bScreen = new ModernButton("Écran", ButtonKind.Secondary, "\uE7F4");
             var bSound = new ModernButton("Son", ButtonKind.Secondary, "\uE767");
@@ -131,7 +131,7 @@ namespace MareyaUSBFix.UI
             Tile("Ordinateur", pc.Title, pc.SerialNumber != null ? "N° de série " + pc.SerialNumber : "", null, wide);
             Tile("Processeur", pc.Cpu, string.Join(" · ", new[] { pc.CpuGeneration, pc.Cores > 0 ? $"{pc.Cores} cœurs, {pc.Threads} threads" : null }.Where(x => !string.IsNullOrEmpty(x))), null, wide);
             Tile("Mémoire (RAM)", pc.RamBytes > 0 ? $"{Math.Round(pc.RamBytes / 1073741824.0)} Go" : null,
-                 string.Join(" · ", new[] { pc.RamType, pc.RamSpeed > 0 ? pc.RamSpeed + " MHz" : null, pc.RamSlots > 0 ? $"{pc.RamModules}/{pc.RamSlots} emplacements" : null }.Where(x => x != null)));
+                 string.Join(" · ", new[] { (pc.RamType + (pc.RamSpeed > 0 ? $" {pc.RamSpeed} MHz" : "")).Trim(), pc.RamSlots > 0 ? $"{pc.RamModules}/{pc.RamSlots} slots" : null }.Where(x => !string.IsNullOrEmpty(x))));
             Tile("Santé du disque", pc.SystemDiskPercent.HasValue ? $"{pc.SystemDiskPercent} %" : pc.SystemDiskHealth, "",
                  pc.SystemDiskPercent.HasValue ? HealthGauge.ColorFor(pc.SystemDiskPercent)
                  : pc.SystemDiskHealth == "Bon état" ? Theme.Success : pc.SystemDiskHealth == "À surveiller" ? Theme.Warning : (Color?)null);
@@ -164,7 +164,7 @@ namespace MareyaUSBFix.UI
             if (_checks.Count > 0)
             {
                 Section("Contrôles avant vente");
-                foreach (var c in _checks) Tile(c.Name, c.Value, c.Detail ?? "", StateColor(c.State), c.Name == "Verrou entreprise" || c.Name == "Pilotes" ? wide : 0);
+                foreach (var c in _checks) Tile(c.Name, c.Value, c.Detail ?? "", StateColor(c.State), c.Name == "Verrou entreprise" || c.Name == "Pilotes" || c.Name == "Windows 11" && c.State != CheckState.Ok ? wide : 0);
             }
             Section("Tests guidés" + (_tests.Count == 0 ? " (boutons ci-dessus)" : ""));
             foreach (var name in TestOrder)
