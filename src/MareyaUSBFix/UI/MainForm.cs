@@ -525,11 +525,17 @@ namespace MareyaUSBFix.UI
                     else if (t.IsFaulted) problems.Add(what + " : " + t.Exception.InnerException);
                     double seconds = w.Elapsed.TotalSeconds;
                     await System.Threading.Tasks.Task.Delay(200); // laisser l'écran se dessiner
-                    using (var bmp = new Bitmap(form.Width, form.Height))
+                    // vraie photo de l'écran : DrawToBitmap redessine la fenêtre et cache les défauts d'affichage
+                    form.Activate();
+                    var area = form.RectangleToScreen(form.ClientRectangle);
+                    using (var bmp = new Bitmap(area.Width, area.Height))
                     {
-                        form.DrawToBitmap(bmp, new Rectangle(0, 0, form.Width, form.Height));
+                        using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(area.Location, Point.Empty, area.Size);
                         bmp.Save(Path.Combine(folder, "reel-" + what + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                        int dark = DarkEdges(form._host, form, bmp);
+                        if (dark > 0) problems.Add($"{what} : {dark} pixels sombres au bord des cadres");
                     }
+                    foreach (string hidden in Overlaps(form._host)) problems.Add(what + " : " + hidden);
                     log($"{what} : {seconds:0.0} s ; boutons : " + string.Join(", ", form._host.Controls.OfType<ToolPage>().Where(x => x.Visible).Select(x => x.VisibleButtons)));
                     if (seconds > 15) problems.Add(what + " : anormalement lent");
                 }
@@ -610,6 +616,31 @@ namespace MareyaUSBFix.UI
             if (!DiskHealth.SamePhysicalDisk(@"C:\", @"C:\")) problems.Add("même disque non reconnu");
             return problems;
         }
+
+        private static IEnumerable<Control> All(Control c) => c.Controls.Cast<Control>().Where(x => x.Visible).SelectMany(x => new[] { x }.Concat(All(x)));
+
+        /// <summary>Pixels anormalement sombres sur le bord haut et gauche des cadres (mal peints).</summary>
+        private static int DarkEdges(Control host, Form form, Bitmap photo)
+        {
+            int dark = 0;
+            foreach (var c in All(host).OfType<Card>())
+            {
+                var o = form.PointToClient(c.PointToScreen(Point.Empty));
+                for (int i = 0; i < c.Width + c.Height; i++)
+                {
+                    int x = o.X + (i < c.Width ? i : 0), y = o.Y + (i < c.Width ? 0 : i - c.Width);
+                    if (x >= 0 && y >= 0 && x < photo.Width && y < photo.Height && photo.GetPixel(x, y).GetBrightness() < 0.7f) dark++;
+                }
+            }
+            return dark;
+        }
+
+        /// <summary>Panneaux posés par-dessus une liste.</summary>
+        private static IEnumerable<string> Overlaps(Control host) =>
+            from list in All(host).OfType<CheckList>()
+            from other in list.Parent.Controls.Cast<Control>()
+            where other != list && other.Visible && other.Dock == DockStyle.None && other.Bounds.IntersectsWith(list.Bounds)
+            select $"{other.GetType().Name} de {other.Height} px recouvre la liste";
 
         internal static void CaptureScreens(string folder)
         {
