@@ -116,7 +116,7 @@ namespace MareyaUSBFix.UI
                     {
                         _update.Text = "Installer la version " + _release.Version;
                         _update.Visible = true;
-                        _update.Location = new Point(_refresh.Left - _update.Width - 10, 8);
+                        _update.Location = new Point(_refresh.Left - _update.Width - 10, 0);
                     }
                 };
             }
@@ -181,8 +181,8 @@ namespace MareyaUSBFix.UI
             header.Controls.Add(_update);
             header.Resize += (s, e) =>
             {
-                _refresh.Location = new Point(header.Width - _refresh.Width, 8);
-                _update.Location = new Point(_refresh.Left - _update.Width - 10, 8);
+                _refresh.Location = new Point(header.Width - _refresh.Width, 0);
+                _update.Location = new Point(_refresh.Left - _update.Width - 10, 0);
             };
             _update.Click += async (s, e) => await UpdateAsync();
             _driveStrip.Controls.Add(_tiles);
@@ -450,47 +450,56 @@ namespace MareyaUSBFix.UI
             Directory.CreateDirectory(folder);
             using (var form = new MainForm(demo: false) { StartPosition = FormStartPosition.Manual, Location = new Point(0, 0) })
             {
-                void Wait(System.Threading.Tasks.Task t, string what)
+                async System.Threading.Tasks.Task Wait(System.Threading.Tasks.Task t, string what)
                 {
                     var w = Stopwatch.StartNew();
-                    while (!t.IsCompleted && w.Elapsed.TotalSeconds < 60) { Application.DoEvents(); System.Threading.Thread.Sleep(20); }
-                    if (!t.IsCompleted) problems.Add(what + " : pas terminé en 60 s");
+                    if (await System.Threading.Tasks.Task.WhenAny(t, System.Threading.Tasks.Task.Delay(60000)) != t) problems.Add(what + " : pas terminé en 60 s");
                     else if (t.IsFaulted) problems.Add(what + " : " + t.Exception.InnerException);
-                    for (int k = 0; k < 10; k++) { Application.DoEvents(); System.Threading.Thread.Sleep(20); }
+                    double seconds = w.Elapsed.TotalSeconds;
+                    await System.Threading.Tasks.Task.Delay(200); // laisser l'écran se dessiner
                     using (var bmp = new Bitmap(form.Width, form.Height))
                     {
                         form.DrawToBitmap(bmp, new Rectangle(0, 0, form.Width, form.Height));
                         bmp.Save(Path.Combine(folder, "reel-" + what + ".png"), System.Drawing.Imaging.ImageFormat.Png);
                     }
-                    log($"{what} : {w.Elapsed.TotalSeconds:0.0} s");
+                    log($"{what} : {seconds:0.0} s ; boutons : " + string.Join(", ", form._host.Controls.OfType<ToolPage>().Where(x => x.Visible).Select(x => x.VisibleButtons)));
+                    if (seconds > 15) problems.Add(what + " : anormalement lent");
                 }
-                form.Show();
-                Wait(System.Threading.Tasks.Task.Delay(2500), "ouverture"); // laisse la liste des lecteurs se remplir
-                form.SelectDrive(drive, force: true);
-                if (!string.Equals(form._selected?.Root, drive, StringComparison.OrdinalIgnoreCase)) problems.Add("lecteur non proposé : " + drive);
+                async System.Threading.Tasks.Task Scenario()
+                {
+                    await Wait(System.Threading.Tasks.Task.Delay(2500), "ouverture"); // laisse la liste des lecteurs se remplir
+                    form.SelectDrive(drive, force: true);
+                    if (!string.Equals(form._selected?.Root, drive, StringComparison.OrdinalIgnoreCase)) problems.Add("lecteur non proposé : " + drive);
 
-                form.ShowPage(RecoveryIndex);
-                Wait(form._recovery.ScanAsync(false), "recuperation");
-                log($"{form._recovery.FoundCount} fichier(s) retrouvé(s)");
-                if (form._recovery.FoundCount == 0) problems.Add("aucun fichier retrouvé");
-                form._recovery.CheckAll();
-                var save = form._recovery.SaveToAsync(folder);
-                Wait(save, "recuperation-copie");
-                if (!save.IsCompleted || save.IsFaulted || !save.Result) problems.Add("récupération non enregistrée");
+                    form.ShowPage(RecoveryIndex);
+                    await Wait(form._recovery.ScanAsync(false), "recuperation");
+                    log($"{form._recovery.FoundCount} fichier(s) retrouvé(s)");
+                    if (form._recovery.FoundCount == 0) problems.Add("aucun fichier retrouvé");
+                    form._recovery.CheckAll();
+                    var save = form._recovery.SaveToAsync(folder);
+                    await Wait(save, "recuperation-copie");
+                    if (!save.IsCompleted || save.IsFaulted || !save.Result) problems.Add("récupération non enregistrée");
 
-                form.ShowPage(BackupIndex);
-                Wait(form._backup.ReloadAsync(), "sauvegarde");
-                log("dossier sauvegardé : " + form._backup.KeepSmallest());
-                Wait(form._backup.RunAsync(), "sauvegarde-copie");
-                if (form._backup.LastResult?.Success != true) problems.Add("sauvegarde non réussie : " + string.Join(" / ", form._backup.LastResult?.Errors ?? new List<string> { "non lancée" }));
+                    form.ShowPage(BackupIndex);
+                    await Wait(form._backup.ReloadAsync(), "sauvegarde");
+                    log("dossier sauvegardé : " + form._backup.KeepSmallest());
+                    await Wait(form._backup.RunAsync(), "sauvegarde-copie");
+                    if (form._backup.LastResult?.Success != true) problems.Add("sauvegarde non réussie : " + string.Join(" / ", form._backup.LastResult?.Errors ?? new List<string> { "non lancée" }));
 
-                form.ShowPage(CleanupIndex);
-                while (form._cleanup.Busy) Application.DoEvents();
-                Wait(form._cleanup.ReloadAsync(), "nettoyage");
-                if (form._cleanup.RowCount != 5) problems.Add("nettoyage : liste incomplète");
-                Wait(form._cleanup.ShowStartupAsync(), "demarrage");
-                if (form._cleanup.RowCount == 0) problems.Add("démarrage : liste vide");
-                form.Close();
+                    form.ShowPage(CleanupIndex);
+                    while (form._cleanup.Busy) await System.Threading.Tasks.Task.Delay(50);
+                    await Wait(form._cleanup.ReloadAsync(), "nettoyage");
+                    if (form._cleanup.RowCount != 5) problems.Add("nettoyage : liste incomplète");
+                    await Wait(form._cleanup.ShowStartupAsync(), "demarrage");
+                    if (form._cleanup.RowCount == 0) problems.Add("démarrage : liste vide");
+                }
+                form.Shown += async (s, e) =>
+                {
+                    try { await Scenario(); }
+                    catch (Exception ex) { problems.Add("exception : " + ex); }
+                    form.Close();
+                };
+                Application.Run(form); // vraie boucle de messages, comme à l'usage
             }
             if (DiskHealth.SamePhysicalDisk(@"C:\", drive)) problems.Add("disques différents pris pour un seul");
             if (!DiskHealth.SamePhysicalDisk(@"C:\", @"C:\")) problems.Add("même disque non reconnu");

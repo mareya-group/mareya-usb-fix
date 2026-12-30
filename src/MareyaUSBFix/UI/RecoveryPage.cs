@@ -96,7 +96,7 @@ namespace MareyaUSBFix.UI
             }));
             _all.Checked = shown.Count > 0 && shown.All(f => f.Checked);
             if (_files.Count > 0 && !Busy)
-                Status.Text = $"{Plural(shown.Count, "fichier")} affiché{(shown.Count > 1 ? "s" : "")}" +
+                Status.Text = $"{Plural(shown.Count, "fichier affiché")}" +
                               (shown.Count > MaxShown ? $" (les {MaxShown:N0} premiers dans la liste ; « Tout cocher » les prend tous)" : "") + ".";
             UpdateButtons();
         }
@@ -144,7 +144,7 @@ namespace MareyaUSBFix.UI
                 else if (_files.Count == 0)
                     Banner.Set(BannerKind.Warning, "Aucun fichier supprimé retrouvé", lost + (deep ? "Sur un SSD, Windows efface réellement les fichiers supprimés en quelques minutes." : "Essayez la « Recherche approfondie »."));
                 else
-                    Banner.Set(note == null ? BannerKind.Success : BannerKind.Warning, $"{Plural(_files.Count, "fichier")} retrouvé{(_files.Count > 1 ? "s" : "")}{(r.Cancelled ? " (recherche arrêtée)" : "")}",
+                    Banner.Set(note == null ? BannerKind.Success : BannerKind.Warning, $"{Plural(_files.Count, "fichier retrouvé")}{(r.Cancelled ? " (recherche arrêtée)" : "")}",
                         note ?? lost + "Cochez ceux que vous voulez, puis « Récupérer » vers un autre disque.");
                 WorkshopLog.Add("Récupération", $"{d.Kind} {d.Letter} « {d.Name} »", $"{_files.Count} fichier(s) retrouvé(s)");
             }
@@ -218,7 +218,7 @@ namespace MareyaUSBFix.UI
                     r.Doubtful > 0 ? $"{r.Doubtful} douteux (contenu sans doute écrasé)." : null, r.Empty > 0 ? $"{r.Empty} vides, déjà effacés par le disque." : null,
                     r.Failed > 0 ? $"{r.Failed} non enregistrés." : null, "Ouvrez-en quelques-uns pour vérifier avant de réutiliser le disque."
                 }.Where(x => x != null));
-                Banner.Set(r.Cancelled || r.Failed > 0 || r.Saved == 0 ? BannerKind.Warning : BannerKind.Success, $"{Plural(r.Saved, "fichier")} récupéré{(r.Saved > 1 ? "s" : "")}{(r.Cancelled ? " (arrêté)" : "")}", detail);
+                Banner.Set(r.Cancelled || r.Failed > 0 || r.Saved == 0 ? BannerKind.Warning : BannerKind.Success, $"{Plural(r.Saved, "fichier récupéré")}{(r.Cancelled ? " (arrêté)" : "")}", detail);
                 WorkshopLog.Add("Récupération", $"{d.Kind} {d.Letter} « {d.Name} »", $"{r.Saved} fichier(s) récupéré(s), {Size(r.Bytes)}");
                 return r.Saved + r.Doubtful > 0;
             }

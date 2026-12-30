@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -62,6 +63,10 @@ namespace MareyaUSBFix.UI
         protected static string Size(long bytes) =>
             bytes >= 1_000_000_000 ? $"{bytes / 1e9:0.0} Go" : bytes >= 1_000_000 ? $"{bytes / 1e6:0.0} Mo" : bytes >= 1000 ? $"{bytes / 1e3:0} Ko" : $"{bytes} octets";
 
-        protected static string Plural(long n, string word) => $"{n:N0} {word}{(n > 1 ? "s" : "")}";
+        /// <summary>Accorde tous les mots : Plural(2, "fichier copié et vérifié") → « 2 fichiers copiés et vérifiés ».</summary>
+        protected static string Plural(long n, string words) =>
+            $"{n:N0} " + (n > 1 ? string.Join(" ", words.Split(' ').Select(w => w == "et" ? w : w + "s")) : words);
+
+        internal string VisibleButtons => string.Join(" + ", Actions.Controls.OfType<ModernButton>().Where(b => b.Visible).Select(b => b.Text));
     }
 }

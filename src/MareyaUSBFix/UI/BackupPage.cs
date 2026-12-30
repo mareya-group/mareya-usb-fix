@@ -113,9 +113,9 @@ namespace MareyaUSBFix.UI
                 var token = Cancel.Token;
                 var r = await Task.Run(() => Backup.Run(chosen, d.Root, progress, token));
                 _last = r;
-                if (r.Cancelled) Banner.Set(BannerKind.Warning, "Sauvegarde arrêtée : elle est INCOMPLÈTE", $"{Plural(r.Copied, "fichier")} copiés. Ne commencez pas l'intervention sans une sauvegarde complète.");
-                else if (r.Errors.Count > 0) Banner.Set(BannerKind.Warning, $"{Plural(r.Copied, "fichier")} sauvegardés, {r.Errors.Count} NON copié(s)", "La liste est dans « Rapport de sauvegarde.txt ». Vérifiez-la avant d'intervenir.");
-                else Banner.Set(BannerKind.Success, $"Sauvegarde terminée : {Plural(r.Copied, "fichier")} copiés et vérifiés", $"{Size(r.Bytes)} dans « {Backup.FolderName} »." + (r.OnlineOnly > 0 ? $" {r.OnlineOnly} fichier(s) OneDrive seulement en ligne, non copiés." : ""));
+                if (r.Cancelled) Banner.Set(BannerKind.Warning, "Sauvegarde arrêtée : elle est INCOMPLÈTE", $"{Plural(r.Copied, "fichier copié")}. Ne commencez pas l'intervention sans une sauvegarde complète.");
+                else if (r.Errors.Count > 0) Banner.Set(BannerKind.Warning, $"{Plural(r.Copied, "fichier sauvegardé")}, {r.Errors.Count} NON copié(s)", "La liste est dans « Rapport de sauvegarde.txt ». Vérifiez-la avant d'intervenir.");
+                else Banner.Set(BannerKind.Success, $"Sauvegarde terminée : {Plural(r.Copied, "fichier copié et vérifié")}", $"{Size(r.Bytes)} dans « {Backup.FolderName} »." + (r.OnlineOnly > 0 ? $" {r.OnlineOnly} fichier(s) OneDrive seulement en ligne, non copiés." : ""));
                 WorkshopLog.Add("Sauvegarde", string.Join(", ", chosen.Select(s => s.User).Distinct()) + $" → {d.Letter} « {d.Name} »", r.Cancelled ? "Arrêtée, incomplète" : $"{r.Copied} fichier(s) vérifiés, {Size(r.Bytes)}, {r.Errors.Count} non copié(s)");
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)

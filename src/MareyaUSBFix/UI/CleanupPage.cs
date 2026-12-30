@@ -88,7 +88,7 @@ namespace MareyaUSBFix.UI
             }));
             if (keepBanner) return;
             int on = items.Count(i => i.Enabled);
-            Banner.Set(on > 8 ? BannerKind.Warning : BannerKind.Info, $"{Plural(on, "programme")} se lancent avec Windows",
+            Banner.Set(on > 8 ? BannerKind.Warning : BannerKind.Info, $"{Plural(on, "programme lancé")} avec Windows",
                 "Désactiver ne supprime rien : le programme reste utilisable et peut être réactivé ici. Gardez les pilotes (son, pavé tactile, carte graphique).");
         }
 
