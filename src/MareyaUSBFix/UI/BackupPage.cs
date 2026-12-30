@@ -81,7 +81,8 @@ namespace MareyaUSBFix.UI
         {
             string system = Path.GetPathRoot(Environment.SystemDirectory);
             List.EmptyText = _loading == 0 ? "Recherche des dossiers personnels…" : "Aucun dossier personnel trouvé.";
-            List.SetRows(_sources.Select(s => new CheckRow
+            List.SetRows(_sources.OrderBy(s => s.Files == 0).Select(s => // dossiers vides en dernier
+                 new CheckRow
             {
                 Tag = s, Checkable = Usable(s), Checked = Usable(s) && !_unchecked.Contains(s.Path), Title = s.Label,
                 Subtitle = s.Path + (s.OnlineOnly > 0 ? $"  ·  {s.OnlineOnly} fichier(s) seulement en ligne, non copiés" : ""),

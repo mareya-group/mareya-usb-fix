@@ -15,7 +15,7 @@ namespace MareyaUSBFix.UI
         private readonly ModernButton _wipe = new ModernButton("Effacer définitivement", ButtonKind.Danger, WipeIcon);
         private readonly ModernButton _stop = new ModernButton("Arrêter", ButtonKind.Secondary, Theme.Icons.Stop) { Visible = false };
         private readonly ModernButton _cert = new ModernButton("Certificat d'effacement", ButtonKind.Secondary, BatteryPage.ReportIcon) { Visible = false };
-        private readonly CheckBox _verify = new CheckBox { Text = "Relire et vérifier (2× plus long, recommandé pour un certificat)", Checked = true, AutoSize = true, BackColor = Color.White, Margin = new Padding(12, 12, 0, 0) };
+        private readonly CheckBox _verify = new CheckBox { Text = "Relire et vérifier (2× plus long)", Checked = true, AutoSize = true, BackColor = Color.White, Margin = new Padding(12, 12, 0, 0) };
         private readonly Banner _banner = new Banner { Dock = DockStyle.Fill, Margin = new Padding(0) };
         private readonly SlimProgress _progress = new SlimProgress { Dock = DockStyle.Top, Visible = false };
         private readonly Label _status = new Label { Dock = DockStyle.Top, AutoSize = false, Height = 26, Font = Theme.Body, ForeColor = Theme.Muted, BackColor = Theme.Background, TextAlign = ContentAlignment.MiddleLeft };
@@ -48,7 +48,7 @@ namespace MareyaUSBFix.UI
                 "2. Tout son espace est ensuite rempli de données aléatoires : les anciens fichiers sont écrasés, " +
                 "ils ne peuvent plus être récupérés par un logiciel de récupération.\n" +
                 "3. Les données de remplissage sont supprimées : le support est rendu vide et prêt à l'emploi.\n\n" +
-                "Durée : environ 1 heure pour 100 Go en USB 3, plusieurs heures en USB 2 (doublée avec la vérification).\n" +
+                "Durée : environ 1 heure pour 100 Go en USB 3, plusieurs heures en USB 2. La vérification double ce temps ; elle est recommandée pour un certificat.\n" +
                 "Le disque de Windows et la clé d'où tourne le logiciel ne peuvent pas être effacés.\n" +
                 "Pour un SSD, l'écrasement efface tout ce qui est accessible ; certaines cellules de réserve internes " +
                 "ne peuvent être vidées que par l'outil du fabricant.";
