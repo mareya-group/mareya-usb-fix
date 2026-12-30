@@ -192,6 +192,8 @@ namespace MareyaUSBFix.Core.Recovery
                 if ((attr & 8) != 0 || d[i] == '.') continue; // nom de volume, « . » et « .. »
                 if ((attr & 0xC0) != 0) continue;
                 string name = Encoding.ASCII.GetString(d, i, 8).TrimEnd(), ext = Encoding.ASCII.GetString(d, i + 8, 3).TrimEnd();
+                if ((d[i + 12] & 8) != 0) name = name.ToLowerInvariant(); // Windows note ainsi les noms courts en minuscules
+                if ((d[i + 12] & 16) != 0) ext = ext.ToLowerInvariant();
                 if (deleted && name.Length > 0) name = "_" + name.Substring(1); // première lettre perdue
                 yield return new Item
                 {

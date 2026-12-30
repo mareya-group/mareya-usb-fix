@@ -93,6 +93,7 @@ namespace MareyaUSBFix.Core.Recovery
                 if (extra.TryGetValue(r.Number, out var more))
                     foreach (var m in more) { r.Runs.AddRange(m.Runs); if (r.Size < 0) { r.Size = m.Size; r.Flags = m.Flags; } }
 
+            RestoreRenamed(deleted, folders);
             var bin = OriginalNames(deleted, folders);
             foreach (var r in deleted)
             {
@@ -116,6 +117,76 @@ namespace MareyaUSBFix.Core.Recovery
                     if (f.State == RecoveryState.Good && have < r.Size) f.State = RecoveryState.Partial;
                 }
                 if (f.State == RecoveryState.Lost) scan.LostCount++; else scan.Files.Add(f);
+            }
+        }
+
+        // ---------- Suppression « moderne » (Windows 10 et 11) ----------
+
+        /// <summary>
+        /// Windows renomme un élément encore ouvert avant de le supprimer : « $Extend\$Deleted\0001…C230 ».
+        /// Son vrai nom et son dossier restent dans le journal du système de fichiers ($LogFile).
+        /// </summary>
+        private void RestoreRenamed(List<Record> deleted, Dictionary<long, Folder> folders)
+        {
+            const int extend = 11, page = 4096;
+            var holders = new HashSet<long>(folders.Where(f => f.Value.Name == "$Deleted" && f.Value.Parent == extend).Select(f => f.Key));
+            if (holders.Count == 0) return;
+            // à la suppression, le numéro de version de la fiche a augmenté de 1 : le journal contient l'ancien
+            long Reference(long number, int seq) => (long)(seq - 1 & 0xFFFF) << 48 | number;
+            var lostFolders = folders.Where(f => holders.Contains(f.Value.Parent) && f.Value.Deleted).ToDictionary(f => Reference(f.Key, f.Value.Seq), f => f.Value);
+            var lostFiles = deleted.Where(r => holders.Contains(r.Parent)).ToDictionary(r => Reference(r.Number, r.Seq));
+            if (lostFolders.Count + lostFiles.Count == 0) return;
+
+            var found = new Dictionary<long, Tuple<long, string, long>>(); // référence -> (date dans le journal, nom, dossier)
+            var b = new byte[_record];
+            ReadFrom(_mft, 2L * _record, b, _record);
+            var journal = Parse(b, 0, 2);
+            if (journal != null && journal.Resident == null)
+            {
+                var runs = journal.Runs.OrderBy(x => x.Key).SelectMany(x => x.Value).ToList();
+                long size = Math.Min(journal.Size, 256L << 20);
+                var block = new byte[256 * page];
+                for (long at = 0; at < size; at += block.Length)
+                {
+                    int n = (int)Math.Min(block.Length, size - at) / page * page;
+                    ReadFrom(runs, at, block, n);
+                    for (int p = 0; p < n; p += page)
+                    {
+                        if (!Bin.Ascii(block, p, "RCRD")) continue;
+                        int usa = p + Bin.U16(block, p + 4), count = Bin.U16(block, p + 6);
+                        for (int i = 1; i < count && i <= page / 512 && usa + i * 2 + 2 <= p + page; i++)
+                        {
+                            block[p + i * 512 - 2] = block[usa + i * 2];
+                            block[p + i * 512 - 1] = block[usa + i * 2 + 1];
+                        }
+                        long when = Bin.I64(block, p + 8);
+                        for (int e = p + 64; e + 84 <= p + page; e += 8) // entrée de dossier : référence, longueurs, nom
+                        {
+                            long reference = Bin.I64(block, e);
+                            if (!lostFolders.ContainsKey(reference) && !lostFiles.ContainsKey(reference)) continue;
+                            int length = Bin.U16(block, e + 8), key = Bin.U16(block, e + 10), letters = block[e + 80], space = block[e + 81];
+                            if (letters == 0 || space > 3 || space == 2 || key != 66 + letters * 2 || length < 16 + key || e + 16 + key > p + page) continue;
+                            long parent = Bin.I64(block, e + 16);
+                            if (holders.Contains(parent & 0xFFFFFFFFFFFF)) continue;
+                            if (!found.TryGetValue(reference, out var old) || when >= old.Item1)
+                                found[reference] = Tuple.Create(when, Encoding.Unicode.GetString(block, e + 82, letters * 2), parent);
+                        }
+                    }
+                }
+            }
+            foreach (var f in lostFolders)
+            {
+                bool ok = found.TryGetValue(f.Key, out var x);
+                f.Value.Name = ok ? x.Item2 : "Dossier sans nom " + (f.Key & 0xFFFFFFFFFFFF);
+                f.Value.Parent = ok ? x.Item3 & 0xFFFFFFFFFFFF : Root;
+                f.Value.ParentSeq = ok ? (int)(x.Item3 >> 48 & 0xFFFF) : Root;
+            }
+            foreach (var f in lostFiles)
+            {
+                bool ok = found.TryGetValue(f.Key, out var x);
+                f.Value.Name = ok ? x.Item2 : "Fichier sans nom " + f.Value.Number;
+                f.Value.Parent = ok ? x.Item3 & 0xFFFFFFFFFFFF : Root;
+                f.Value.ParentSeq = ok ? (int)(x.Item3 >> 48 & 0xFFFF) : Root;
             }
         }
 

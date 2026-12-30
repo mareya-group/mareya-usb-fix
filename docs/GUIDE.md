@@ -140,7 +140,58 @@ fiche PC, effacement (date, appareil, client si vous avez fait un rapport, résu
 **« Registre atelier Mareya.csv »** est rangé à côté du logiciel : si vous le lancez depuis votre clé
 technicien, le registre voyage avec elle. « Ouvrir dans Excel » pour trier, filtrer ou imprimer.
 
-Quand une nouvelle version est publiée, un bouton **« Nouvelle version »** apparaît en haut à droite.
+## 6 quater. Récupérer des fichiers supprimés (page « Récupération »)
+
+**Avant tout : n'enregistrez plus rien sur la clé ou le disque concerné.** Un fichier supprimé reste
+sur le disque jusqu'à ce qu'un autre prenne sa place.
+
+1. Choisissez la clé ou le disque, puis **Rechercher** : le logiciel lit la table des fichiers et
+   retrouve les noms et les dossiers d'origine, même après avoir vidé la Corbeille.
+2. Rien trouvé, disque **formaté** ou « RAW » ? Lancez la **Recherche approfondie** : elle lit tout
+   l'espace libre et reconnaît photos, vidéos, musiques MP3, PDF, fichiers Office et ZIP à leur contenu.
+   Les noms d'origine sont alors perdus, et un fichier morcelé peut manquer ou être abîmé.
+3. Cochez les fichiers, puis **Récupérer** vers un **autre** disque. Le logiciel refuse d'enregistrer
+   sur le disque analysé, qui est seulement lu.
+
+| Étiquette | Sens |
+| --- | --- |
+| Bon | l'emplacement du fichier n'a pas été réutilisé |
+| Probable | emplacement déduit (clés FAT32) : ouvrez le fichier pour vérifier |
+| Abîmé | une partie a été réutilisée par un autre fichier |
+
+**Limites.** Sur un SSD, Windows efface réellement les fichiers supprimés en peu de temps : il n'y a
+souvent plus rien à récupérer. Un disque qui claque ou se déconnecte doit aller chez un laboratoire :
+insister peut l'achever.
+
+## 6 quinquies. Sauvegarder avant une intervention (page « Sauvegarde »)
+
+Choisissez le disque externe qui recevra la copie, vérifiez les dossiers cochés (Bureau, Documents,
+Images, Vidéos, Musique, Téléchargements et OneDrive de chaque utilisateur), puis **Sauvegarder**.
+Si le PC du client ne démarre plus, branchez son disque sur le vôtre : ses dossiers apparaissent aussi.
+
+Chaque fichier copié est **relu sur le disque de destination et comparé à l'original**. Les originaux ne
+sont jamais modifiés. La copie est rangée dans **« Sauvegarde Mareya »**, avec un rapport qui nomme les
+fichiers non copiés (ouverts dans un logiciel, illisibles…). Un dossier marqué **« INCOMPLÈTE »** ou
+**« en cours »** n'est pas une sauvegarde complète.
+
+Ne sont pas inclus : les fichiers rangés ailleurs que dans ces dossiers, les logiciels, les mots de
+passe et favoris des navigateurs, et les fichiers OneDrive présents seulement en ligne.
+
+## 6 sexies. Nettoyer le PC (page « Nettoyage »)
+
+**Espace disque** : la place prise par les fichiers temporaires, les caches des navigateurs et les mises
+à jour déjà téléchargées. « Sans risque » est coché d'avance ; « À vérifier » (rapports de plantage,
+Corbeille) ne l'est jamais. Documents, mots de passe et historique ne sont pas touchés. Attention : ces
+fichiers sont supprimés définitivement, ils ne passent pas par la quarantaine.
+
+**Démarrage** : les programmes lancés avec Windows. **Désactiver** fait comme le Gestionnaire des tâches :
+rien n'est supprimé et **Réactiver** annule. Gardez les pilotes (son, pavé tactile, carte graphique).
+
+## 6 septies. Mettre à jour le logiciel
+
+Quand une version est publiée, un bouton **« Installer la version… »** apparaît en haut à droite. Le
+logiciel la télécharge, vérifie son empreinte, se remplace au même endroit et se rouvre. Au moindre
+doute, il garde la version actuelle.
 
 ## 7. Batterie d'un ordinateur portable (onglet « Batterie »)
 
@@ -188,5 +239,9 @@ MareyaUSBFix.exe /scan E:\ [/system] [/repair] [/vaccinate] [/log rapport.txt]
 | `/health E:\` | état de santé du disque |
 | `/captest E:\ [/speed \| /quick]` | test d'authenticité (0 = authentique, 1 = données perdues) |
 | `/restore E:\` | remet en place tout le contenu de la quarantaine |
+| `/recover E:\ F:\Dossier [/deep]` | récupère les fichiers supprimés de E: vers un autre lecteur |
+| `/backup C:\Users\Awa\Documents F:\` | copie vérifiée d'un dossier |
+| `/cleanup` | place récupérable, sans rien supprimer |
+| `/startup` | programmes lancés au démarrage |
 
 Code de retour : nombre d'éléments du virus restants (`0` = propre, `-1` = erreur).

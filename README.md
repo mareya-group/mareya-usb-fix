@@ -1,6 +1,6 @@
 # Mareya USB Fix
 
-**Logiciel gratuit contre le virus « raccourci » des clés USB et disques durs.**
+**Logiciel gratuit contre le virus « raccourci » des clés USB et disques durs, et boîte à outils pour dépanner un PC.**
 
 Le virus cache vos fichiers et les remplace par des raccourcis qui le relancent à chaque clic.
 Mareya USB Fix supprime le virus, réaffiche vos fichiers sans rien perdre, nettoie l'ordinateur
@@ -10,7 +10,7 @@ qui réinfecte les clés, et peut protéger automatiquement chaque clé branché
 
 ➡️ **[Télécharger MareyaUSBFix.exe](https://github.com/mareya-group/mareya-usb-fix/releases/latest)**
 
-Un seul fichier d'environ 120 Ko, sans installation. Il fonctionne sur Windows 7, 8, 10 et 11.
+Un seul fichier de moins de 1 Mo, sans installation. Il fonctionne sur Windows 7, 8, 10 et 11.
 
 📖 [Guide d'utilisation](docs/GUIDE.md)
 
@@ -24,6 +24,14 @@ Un seul fichier d'environ 120 Ko, sans installation. Il fonctionne sur Windows 7
   réglages bloqués.
 - Vaccination des clés.
 - Protection automatique : chaque clé branchée est nettoyée.
+- Quarantaine : ce que le logiciel retire peut être remis en place.
+- Récupération de fichiers supprimés (NTFS, FAT32, exFAT), même après un formatage rapide.
+- Sauvegarde vérifiée des dossiers d'un client avant une intervention.
+- Diagnostic : santé du disque, vitesse, détection des fausses clés.
+- Effacement définitif avec certificat.
+- Nettoyage du PC et des programmes au démarrage.
+- Santé de la batterie, fiche PC, rapports clients et registre d'atelier.
+- Mise à jour en un clic.
 - Mode ligne de commande pour les techniciens.
 
 ## Pour les développeurs
