@@ -468,7 +468,7 @@ $p = Start-Process $Exe -ArgumentList "/ui-test", "V:\", "`"$ui`"", "/log", "`"$
 if (-not $p.WaitForExit(240000)) { $p.Kill(); Check $false "[fenêtre] essai terminé à temps" }
 Get-Content $uiLog -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    [fenêtre] $_" }
 Check ($p.ExitCode -eq 0) "[fenêtre] récupération, sauvegarde et nettoyage depuis les vraies pages (problèmes : $($p.ExitCode))"
-Check (Select-String -Path $uiLog -Pattern "bandeau batterie : Batterie défectueuse" -Quiet) "[fenêtre] coupure de batterie affichée à la réouverture"
+Check (Select-String -Path $uiLog -Pattern "bandeau batterie : L.ordinateur s.est éteint" -Quiet) "[fenêtre] coupure de batterie affichée à la réouverture"
 Check (@(Get-ChildItem $ui -Recurse -Filter "photo1.jpg" -ErrorAction SilentlyContinue).Count -eq 1) "[fenêtre] photo récupérée dans le dossier choisi"
 Remove-Item "$env:USERPROFILE\Music\mareya-test.txt" -Force
 PutFiles "ntfs"

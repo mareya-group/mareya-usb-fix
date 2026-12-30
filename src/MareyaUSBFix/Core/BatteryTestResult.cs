@@ -67,7 +67,7 @@ namespace MareyaUSBFix.Core
             {
                 r.Verdict = powerCut ? BatteryTestVerdict.Bad : BatteryTestVerdict.Inconclusive;
                 r.Title = powerCut ? "La batterie n'alimente pas l'ordinateur" : "Test non réalisé";
-                r.Detail = powerCut ? "L'ordinateur s'est éteint dès que le chargeur a été débranché." : "Le chargeur n'a pas été débranché.";
+                r.Detail = powerCut ? "L'ordinateur s'est éteint dès que le chargeur a été débranché. Essayez-la dans un autre PC du même modèle pour écarter une panne du PC." : "Le chargeur n'a pas été débranché.";
                 return r;
             }
             var first = samples[0]; var last = samples[samples.Count - 1];
@@ -99,8 +99,8 @@ namespace MareyaUSBFix.Core
             void Set(BatteryTestVerdict v, string title, string detail) { r.Verdict = v; r.Title = title; r.Detail = detail; }
             string at = $"{last.Percent:0} %";
             if (powerCut && last.Percent > 10)
-                Set(BatteryTestVerdict.Bad, "Batterie défectueuse : l'ordinateur s'est éteint",
-                    $"Coupure au bout de {Text(r.Duration)}, alors que la batterie annonçait encore {at}. Le chiffre qu'elle affiche est faux.");
+                Set(BatteryTestVerdict.Bad, "L'ordinateur s'est éteint : batterie défectueuse ou incompatible",
+                    $"Coupure au bout de {Text(r.Duration)}, alors que la batterie annonçait encore {at}. Essayez-la dans un autre PC du même modèle pour écarter une panne du PC.");
             else if (biggestFall >= 10)
                 Set(BatteryTestVerdict.Bad, "Batterie défectueuse : la charge s'effondre", $"Elle a perdu {biggestFall:0} points d'un seul coup pendant le test.");
             else if (r.FullLoadRuntime?.TotalMinutes < 12 && lost >= 5)
