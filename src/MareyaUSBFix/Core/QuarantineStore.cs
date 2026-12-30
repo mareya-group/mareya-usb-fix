@@ -12,7 +12,8 @@ namespace MareyaUSBFix.Core
         public string Stamp { get; set; }          // dossier daté de la quarantaine
         public string OriginalRelative { get; set; } // chemin d'origine, relatif à la racine du lecteur
         public string StoredPath { get; set; }     // chemin complet (\\?\…) dans la quarantaine
-        public bool IsDirectory => Directory.Exists(StoredPath);
+        public string Kind { get; set; }           // null = fichier ou dossier ; sinon SystemQuarantine.RegistryKind / TaskKind
+        public bool IsDirectory => Kind == null && Directory.Exists(StoredPath);
     }
 
     /// <summary>
@@ -27,11 +28,11 @@ namespace MareyaUSBFix.Core
         public static string QuarantineRoot(string root) => Path.Combine(root, DriveScanner.QuarantineFolderName);
 
         /// <summary>Note un élément mis en quarantaine (appelé par DriveScanner).</summary>
-        public static void Record(string boxLong, string originalRelative, string storedLong)
+        public static void Record(string boxLong, string originalRelative, string storedLong, string kind = null)
         {
             string storedRelative = storedLong.Substring(boxLong.TrimEnd('\\').Length + 1);
             File.AppendAllText(Path.Combine(boxLong, ManifestName),
-                originalRelative + "\t" + storedRelative + Environment.NewLine, Encoding.UTF8);
+                originalRelative.Replace('\t', ' ') + "\t" + storedRelative + (kind == null ? "" : "\t" + kind) + Environment.NewLine, Encoding.UTF8);
         }
 
         public static List<QuarantineEntry> List(string root)
@@ -47,13 +48,14 @@ namespace MareyaUSBFix.Core
                 foreach (string line in File.ReadAllLines(manifest, Encoding.UTF8))
                 {
                     var parts = line.Split('\t');
-                    if (parts.Length != 2) continue;
+                    if (parts.Length != 2 && parts.Length != 3) continue;
                     string stored = Path.Combine(box, parts[1]);
                     if (!File.Exists(stored) && !Directory.Exists(stored)) continue;
                     result.Add(new QuarantineEntry
                     {
                         Stamp = Path.GetFileName(box),
                         OriginalRelative = parts[0],
+                        Kind = parts.Length == 3 ? parts[2] : null,
                         StoredPath = stored
                     });
                 }
@@ -64,6 +66,16 @@ namespace MareyaUSBFix.Core
         /// <summary>Remet l'élément à son emplacement d'origine (renommé « (2) » si la place est prise).</summary>
         public static string Restore(string root, QuarantineEntry entry)
         {
+            if (entry.Kind != null)
+            {
+                if (entry.Kind == SystemQuarantine.RegistryKind) SystemQuarantine.RestoreRegistryValue(entry.StoredPath);
+                else if (entry.Kind == SystemQuarantine.TaskKind) SystemQuarantine.RestoreTask(entry.OriginalRelative, entry.StoredPath);
+                else throw new InvalidDataException("Type d'élément inconnu : utilisez une version plus récente du logiciel.");
+                RemoveFromManifest(entry);
+                File.Delete(entry.StoredPath);
+                return entry.OriginalRelative;
+            }
+
             string rootLong = LongPrefix + root;
             string original = Path.Combine(rootLong, entry.OriginalRelative);
             string parent = Path.GetDirectoryName(original);
@@ -87,7 +99,11 @@ namespace MareyaUSBFix.Core
             string manifest = Path.Combine(box, ManifestName);
             string storedRelative = entry.StoredPath.Substring(box.TrimEnd('\\').Length + 1);
             var kept = File.ReadAllLines(manifest, Encoding.UTF8)
-                .Where(l => !l.EndsWith("\t" + storedRelative, StringComparison.OrdinalIgnoreCase)).ToList();
+                .Where(l =>
+                {
+                    var parts = l.Split('\t');
+                    return parts.Length < 2 || !parts[1].Equals(storedRelative, StringComparison.OrdinalIgnoreCase);
+                }).ToList();
             File.WriteAllLines(manifest, kept, Encoding.UTF8);
         }
 

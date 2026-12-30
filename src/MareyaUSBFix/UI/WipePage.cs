@@ -104,18 +104,21 @@ namespace MareyaUSBFix.UI
         {
             var d = _drive;
             if (d == null || Busy) return;
+            int others = await Task.Run(() => SecureWipe.OtherPartitions(d.Root));
+            if (Busy || _drive != d) return; // le choix a changé pendant la lecture
+            string scope = others > 0 ? $"\n\nAttention : ce disque a {others} autre(s) partition(s), qui ne seront PAS effacées." : "";
             // Confirmation forte : taper la lettre du lecteur
             using (var dlg = new Form
             {
                 Text = "Effacement définitif", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
-                MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, ClientSize = new Size(470, 210), Font = Theme.Body, BackColor = Color.White
+                MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, ClientSize = new Size(470, 250), Font = Theme.Body, BackColor = Color.White
             })
             {
-                var l = new Label { Text = $"Tout le contenu de {d.Letter} « {d.Name} » ({d.Total / 1e9:0} Go) va être DÉTRUIT, sans retour possible.\n\nPour confirmer, tapez la lettre du lecteur : {d.Letter.TrimEnd(':')}",
-                                    Location = new Point(20, 16), Size = new Size(430, 86) };
-                var t = new TextBox { Location = new Point(20, 108), Width = 80, MaxLength = 2, CharacterCasing = CharacterCasing.Upper, Font = Theme.Heading };
-                var ok = new Button { Text = "Effacer", DialogResult = DialogResult.OK, Location = new Point(320, 156), Size = new Size(130, 38), FlatStyle = FlatStyle.Flat, Enabled = false, BackColor = Theme.Danger, ForeColor = Color.White };
-                var cancel = new Button { Text = "Annuler", DialogResult = DialogResult.Cancel, Location = new Point(200, 156), Size = new Size(110, 38), FlatStyle = FlatStyle.Flat };
+                var l = new Label { Text = $"Tout le contenu de {d.Letter} « {d.Name} » ({d.Total / 1e9:0} Go) va être DÉTRUIT, sans retour possible.{scope}\n\nPour confirmer, tapez la lettre du lecteur : {d.Letter.TrimEnd(':')}",
+                                    Location = new Point(20, 16), Size = new Size(430, 126) };
+                var t = new TextBox { Location = new Point(20, 148), Width = 80, MaxLength = 2, CharacterCasing = CharacterCasing.Upper, Font = Theme.Heading };
+                var ok = new Button { Text = "Effacer", DialogResult = DialogResult.OK, Location = new Point(320, 196), Size = new Size(130, 38), FlatStyle = FlatStyle.Flat, Enabled = false, BackColor = Theme.Danger, ForeColor = Color.White };
+                var cancel = new Button { Text = "Annuler", DialogResult = DialogResult.Cancel, Location = new Point(200, 196), Size = new Size(110, 38), FlatStyle = FlatStyle.Flat };
                 t.TextChanged += (s, e) => ok.Enabled = t.Text.Trim().TrimEnd(':') == d.Letter.TrimEnd(':').ToUpperInvariant();
                 dlg.Controls.AddRange(new Control[] { l, t, ok, cancel });
                 dlg.AcceptButton = ok; dlg.CancelButton = cancel;
@@ -153,7 +156,7 @@ namespace MareyaUSBFix.UI
                 if (r.Success)
                 {
                     _banner.Set(BannerKind.Success, $"{d.Letter} effacé définitivement",
-                        $"{r.BytesOverwritten / 1e9:0.0} Go écrasés{(r.Verified ? " et vérifiés" : "")} en {Duree(r.End - r.Start)}. Le support est vide et prêt à l'emploi.");
+                        $"{r.BytesOverwritten / 1e9:0.0} Go écrasés{(r.Verified ? " et vérifiés" : "")} en {Duree(r.End - r.Start)}. {(r.OtherPartitions > 0 ? $"Les {r.OtherPartitions} autre(s) partition(s) du disque n'ont pas été effacées." : "Le support est vide et prêt à l'emploi.")}");
                     _status.Text = "Terminé. Vous pouvez créer le certificat d'effacement pour le client.";
                     _cert.Visible = true;
                     WorkshopLog.Add("Effacement", Describe(d, r), $"Effacé ({r.BytesOverwritten / 1e9:0.0} Go écrasés{(r.Verified ? ", vérifié" : "")})");
@@ -163,6 +166,12 @@ namespace MareyaUSBFix.UI
                     _banner.Set(BannerKind.Warning, "Effacement arrêté", "Le support a été formaté mais PAS entièrement écrasé : relancez l'effacement pour un résultat sûr.");
                     _status.Text = "";
                     WorkshopLog.Add("Effacement", Describe(d, r), "Arrêté avant la fin");
+                }
+                else if (!r.Complete)
+                {
+                    _banner.Set(BannerKind.Warning, "Effacement incomplet", $"{r.FreeLeft / 1e6:0} Mo n'ont pas pu être écrasés : fermez ce qui utilise le support et relancez l'effacement.");
+                    _status.Text = "";
+                    WorkshopLog.Add("Effacement", Describe(d, r), $"Incomplet : {r.FreeLeft / 1e6:0} Mo non écrasés");
                 }
                 else
                 {
@@ -201,10 +210,10 @@ namespace MareyaUSBFix.UI
                 Kind = "Certificat d'effacement",
                 Device = $"{r.Kind} {r.Root.TrimEnd('\\')} — {r.Capacity / 1e9:0.#} Go".Trim(),
                 Tone = r.Success ? ReportTone.Good : ReportTone.Bad,
-                Verdict = r.Success ? "Données effacées définitivement" : "Effacement incomplet",
+                Verdict = !r.Success ? "Effacement incomplet" : r.OtherPartitions > 0 ? $"Partition {r.Root.TrimEnd('\\')} effacée définitivement" : "Données effacées définitivement",
                 VerdictDetail = r.Success
-                    ? "Tout l'espace du support a été écrasé : les anciennes données ne sont plus récupérables par un logiciel de récupération."
-                    : r.Cancelled ? "L'effacement a été arrêté avant la fin." : "Des zones n'ont pas pu être relues : la mémoire est défaillante.",
+                    ? (r.OtherPartitions > 0 ? "Tout l'espace accessible de cette partition" : "Tout l'espace accessible du support") + " a été écrasé : les anciennes données ne sont plus récupérables par un logiciel de récupération."
+                    : r.Cancelled ? "L'effacement a été arrêté avant la fin." : !r.Complete ? $"{r.FreeLeft / 1e6:0} Mo n'ont pas pu être écrasés." : "Des zones n'ont pas pu être relues : la mémoire est défaillante.",
                 Time = r.End == default(DateTime) ? DateTime.Now : r.End
             };
             rep.Row("Modèle", r.Model?.Trim())
@@ -212,11 +221,13 @@ namespace MareyaUSBFix.UI
                .Row("Capacité", $"{r.Capacity / 1e9:0.#} Go")
                .Row("Méthode", r.Method)
                .Row("Données écrasées", $"{r.BytesOverwritten / 1e9:0.0} Go")
+               .Row("Autres partitions", r.OtherPartitions > 0 ? $"{r.OtherPartitions} (non effacées)" : null)
                .Row("Début", r.Start.ToString("dd/MM/yyyy HH:mm"))
                .Row("Fin", r.End == default(DateTime) ? null : r.End.ToString("dd/MM/yyyy HH:mm"))
                .Row("Système de fichiers", r.FileSystem);
             rep.Notes.Add("Effacement réalisé par " + ClientReport.ShopName + " avec Mareya USB Fix.");
-            if (r.Success) rep.Notes.Add("Le support est vide et peut être revendu ou réutilisé sans risque pour vos anciennes données.");
+            if (r.OtherPartitions > 0) rep.Notes.Add("Attention : seule cette partition a été effacée. Les autres partitions du disque peuvent encore contenir des données.");
+            else if (r.Success) rep.Notes.Add("Le support est vide et peut être revendu ou réutilisé sans risque pour vos anciennes données.");
             return rep;
         }
 

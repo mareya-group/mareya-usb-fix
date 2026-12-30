@@ -68,7 +68,7 @@ namespace MareyaUSBFix.UI
                     rows.AddRange(QuarantineStore.List(_drive.Root).Select(e => new CheckRow
                     {
                         Tag = e,
-                        Pill = e.IsDirectory ? "Dossier" : "Fichier",
+                        Pill = e.Kind == SystemQuarantine.RegistryKind ? "Registre" : e.Kind == SystemQuarantine.TaskKind ? "Tâche" : e.IsDirectory ? "Dossier" : "Fichier",
                         PillFore = Theme.PrimaryDark, PillBack = Theme.PrimaryLight,
                         Title = e.OriginalRelative,
                         Subtitle = StampText(e.Stamp),

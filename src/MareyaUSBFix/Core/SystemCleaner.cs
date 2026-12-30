@@ -17,6 +17,9 @@ namespace MareyaUSBFix.Core
     {
         public const string OwnTaskName = "Mareya USB Fix";
 
+        /// <summary>Rien n'est supprimé définitivement : tout passe par la quarantaine du disque concerné.</summary>
+        private readonly SystemQuarantine _quarantine = new SystemQuarantine();
+
         private static readonly string[] ScriptHostProcesses = { "wscript.exe", "cscript.exe", "mshta.exe" };
 
         private static readonly (RegistryHive hive, RegistryView view, string path)[] RunKeys =
@@ -54,7 +57,7 @@ namespace MareyaUSBFix.Core
 
         // ---------- Processus ----------
 
-        private static void ScanProcesses(List<Finding> findings)
+        private void ScanProcesses(List<Finding> findings)
         {
             int self = Process.GetCurrentProcess().Id;
             var removable = RemovableRoots();
@@ -78,10 +81,10 @@ namespace MareyaUSBFix.Core
                     if (scriptHost || loaderFromUsb)
                     {
                         var scripts = Signatures.ReferencedScriptPaths(cmd).Where(IsUserLocation).ToList();
-                        findings.Add(new Finding(Severity.Malicious, "Processus",
+                        findings.Add(new Finding(ScriptSeverity(cmd), "Processus",
                             $"Script en cours d'exécution ({name}, PID {pid})" + (scripts.Count > 0 ? $" — fichier : {string.Join(", ", scripts)}" : ""),
                             cmd.Length > 0 ? cmd : name,
-                            () => { Kill(pid); scripts.ForEach(DeleteQuietly); }, order: -1));
+                            () => { Kill(pid); scripts.ForEach(StoreQuietly); }, order: -1));
                     }
                     else if (exeOnUsb)
                     {
@@ -107,7 +110,7 @@ namespace MareyaUSBFix.Core
 
         // ---------- Registre : démarrage automatique ----------
 
-        private static void ScanRunKeys(List<Finding> findings)
+        private void ScanRunKeys(List<Finding> findings)
         {
             var removable = RemovableRoots();
             foreach (var (hive, view, path) in RunKeys)
@@ -125,14 +128,18 @@ namespace MareyaUSBFix.Core
 
                         var scripts = Signatures.ReferencedScriptPaths(data).Where(IsUserLocation).ToList();
                         string where = $@"{(hive == RegistryHive.CurrentUser ? "HKCU" : "HKLM")}\{path}{(view == RegistryView.Registry32 ? " (32 bits)" : "")} → {valueName}";
-                        findings.Add(new Finding(Severity.Malicious, "Démarrage",
+                        findings.Add(new Finding(ScriptSeverity(data), "Démarrage",
                             $"Lancement automatique d'un script au démarrage : {data}", where,
                             () =>
                             {
                                 using (var b = RegistryKey.OpenBaseKey(hive, view))
                                 using (var k = b.OpenSubKey(path, writable: true))
-                                    k?.DeleteValue(valueName, throwOnMissingValue: false);
-                                scripts.ForEach(DeleteQuietly);
+                                {
+                                    if (k == null) return;
+                                    _quarantine.StoreRegistryValue(hive, view, path, valueName, k); // copie d'abord : si elle échoue, rien n'est retiré
+                                    k.DeleteValue(valueName, throwOnMissingValue: false);
+                                }
+                                scripts.ForEach(StoreQuietly);
                             }));
                     }
                 }
@@ -141,7 +148,7 @@ namespace MareyaUSBFix.Core
 
         // ---------- Dossiers « Démarrage » ----------
 
-        private static void ScanStartupFolders(List<Finding> findings)
+        private void ScanStartupFolders(List<Finding> findings)
         {
             var folders = new[]
             {
@@ -158,16 +165,19 @@ namespace MareyaUSBFix.Core
 
                     if (Signatures.IsScript(file))
                     {
-                        findings.Add(new Finding(Severity.Malicious, "Démarrage", "Script lancé à chaque démarrage de Windows", file,
-                            () => FileOps.DeleteFile(file)));
+                        // Un .bat, .cmd ou .ps1 dans « Démarrage » est souvent celui de l'utilisateur ou de l'entreprise
+                        bool sure = !IsAdminScript(file) || Signatures.LooksLikeScriptHost(ReadStart(file));
+                        findings.Add(new Finding(sure ? Severity.Malicious : Severity.Suspect, "Démarrage",
+                            "Script lancé à chaque démarrage de Windows" + (sure ? "" : " (vérifiez s'il vous appartient)"), file,
+                            () => _quarantine.StoreFile(file)));
                     }
                     else if (Path.GetExtension(file).Equals(".lnk", StringComparison.OrdinalIgnoreCase))
                     {
                         string text = Signatures.ReadShortcutText(file);
                         if (!Signatures.LooksLikeScriptHost(text)) continue;
                         var targets = Signatures.ReferencedScriptPaths(text).Where(IsUserLocation).ToList();
-                        findings.Add(new Finding(Severity.Malicious, "Démarrage", "Raccourci de démarrage qui lance un script", file,
-                            () => { FileOps.DeleteFile(file); targets.ForEach(DeleteQuietly); }));
+                        findings.Add(new Finding(ScriptSeverity(text), "Démarrage", "Raccourci de démarrage qui lance un script", file,
+                            () => { _quarantine.StoreFile(file); targets.ForEach(StoreQuietly); }));
                     }
                 }
             }
@@ -175,7 +185,7 @@ namespace MareyaUSBFix.Core
 
         // ---------- Tâches planifiées ----------
 
-        private static void ScanScheduledTasks(List<Finding> findings)
+        private void ScanScheduledTasks(List<Finding> findings)
         {
             string tasksDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "Tasks");
             if (!Directory.Exists(tasksDir)) return;
@@ -202,12 +212,13 @@ namespace MareyaUSBFix.Core
                 if (!script && !fromUsb) continue;
 
                 var scripts = Signatures.ReferencedScriptPaths(full).Where(IsUserLocation).ToList();
-                findings.Add(new Finding(Severity.Malicious, "Tâche planifiée", $"Tâche qui lance un script : {full.Trim()}", relative,
+                findings.Add(new Finding(ScriptSeverity(full), "Tâche planifiée", $"Tâche qui lance un script : {full.Trim()}", relative,
                     () =>
                     {
+                        _quarantine.StoreTask(relative, entry.FullName); // copie d'abord : si elle échoue, rien n'est retiré
                         RunQuiet("schtasks.exe", $"/Delete /TN \"{relative}\" /F");
                         if (File.Exists(entry.FullName)) FileOps.DeleteFile(entry.FullName);
-                        scripts.ForEach(DeleteQuietly);
+                        scripts.ForEach(StoreQuietly);
                     }));
             }
         }
@@ -294,9 +305,35 @@ namespace MareyaUSBFix.Core
             }
         }
 
-        private static void DeleteQuietly(string path)
+        private void StoreQuietly(string path)
         {
-            try { FileOps.DeleteFile(path); } catch { /* le fichier peut être déjà supprimé */ }
+            try { _quarantine.StoreFile(path); } catch { /* le fichier peut être déjà retiré */ }
+        }
+
+        /// <summary>
+        /// Une commande dont tous les scripts sont dans Windows ou Program Files vient d'un logiciel installé
+        /// (imprimante, Office…) : on la signale sans la cocher.
+        /// </summary>
+        private static Severity ScriptSeverity(string command)
+        {
+            var scripts = Signatures.ReferencedScriptPaths(command).ToList();
+            return scripts.Count > 0 && !scripts.Any(IsUserLocation) ? Severity.Suspect : Severity.Malicious;
+        }
+
+        private static bool IsAdminScript(string file) =>
+            new[] { ".bat", ".cmd", ".ps1" }.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase);
+
+        private static string ReadStart(string file)
+        {
+            try
+            {
+                using (var r = new StreamReader(file))
+                {
+                    var buffer = new char[64 * 1024];
+                    return new string(buffer, 0, r.ReadBlock(buffer, 0, buffer.Length));
+                }
+            }
+            catch { return ""; }
         }
 
         public static int RunQuiet(string exe, string arguments)

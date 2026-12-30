@@ -186,7 +186,7 @@ namespace MareyaUSBFix.UI
                 if (left == 0)
                 {
                     _banner.Set(BannerKind.Success, "Réparation terminée : vos fichiers sont de nouveau visibles.",
-                        "Les éléments retirés sont en quarantaine (menu « Quarantaine ») et un rapport a été enregistré.");
+                        "Les éléments retirés sont en quarantaine (menu « Quarantaine » ; tuile C: pour ceux de l'ordinateur).");
                     if (!Vaccine.IsVaccinated(root) && MessageBox.Show(this,
                             "Réparation terminée ! Vos fichiers sont de nouveau visibles.\n\nVoulez-vous vacciner cette clé pour mieux la protéger à l'avenir ?",
                             "Mareya USB Fix", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)

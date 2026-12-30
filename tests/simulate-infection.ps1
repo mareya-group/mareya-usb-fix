@@ -138,6 +138,13 @@ if (-not (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Sy
     New-Item -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System" -Force | Out-Null
 }
 New-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System" -Name "DisableTaskMgr" -Value 1 -PropertyType DWord -Force | Out-Null
+# éléments légitimes : signalés, mais jamais retirés d'office
+$legitBat = Join-Path $startup "mareya-test-legitime.bat"
+Set-Content $legitBat "net use Z: \\serveur\partage"
+$legitDir = Join-Path $env:ProgramFiles "MareyaTestLegitime"
+New-Item -ItemType Directory $legitDir -Force | Out-Null
+Set-Content "$legitDir\maj.vbs" "' logiciel installé"
+schtasks /Create /TN "MareyaTestLegitime" /TR "wscript.exe //B `"$legitDir\maj.vbs`"" /SC ONLOGON /F | Out-Null
 $proc = Start-Process wscript.exe -ArgumentList "//B `"$evilSleep`"" -PassThru
 Start-Sleep -Seconds 2
 
@@ -317,7 +324,9 @@ $dp = Join-Path $backing "..\diskpart.txt"
 @"
 create vdisk file="$vhd" maximum=300 type=expandable
 attach vdisk
-create partition primary
+create partition primary size=230
+create partition primary size=40
+select partition 1
 format fs=ntfs quick label=TESTCAP
 assign letter=V
 "@ | Set-Content -Encoding ascii $dp
@@ -358,6 +367,9 @@ Start-Sleep -Seconds 2
 Check (-not (Test-Path "V:\secret.txt")) "effacement : l'ancien fichier a disparu"
 Check (-not (Test-Path "V:\Mareya Test Capacite")) "effacement : aucun fichier de remplissage laissé"
 Check (Select-String -Path $wipeLog -Pattern 'Méthode = Formatage' -Quiet) "certificat d'effacement rempli"
+$left = Select-String -Path $wipeLog -Pattern 'restant non écrasé : (\d+) Kio'
+Check ($left -and [int]$left.Matches[0].Groups[1].Value -le 1024) "effacement : tout l'espace libre est écrasé (reste au plus 1 Mio)"
+Check (Select-String -Path $wipeLog -Pattern 'Autres partitions = 1 \(non effacées\)' -Quiet) "certificat : l'autre partition du disque est signalée comme non effacée"
 $p = Start-Process $Exe -ArgumentList "/wipe", "C:\", "/log", "`"$wipeLog`"" -Wait -PassThru
 Check ($p.ExitCode -eq -1) "effacement refusé sur le disque de Windows"
 "x" | Set-Content "V:\mon-document.txt"
@@ -394,6 +406,55 @@ Check (-not (Test-Path $evilStartup)) "script du dossier Démarrage supprimé"
 $tm = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System" -Name "DisableTaskMgr" -ErrorAction SilentlyContinue
 Check ($null -eq $tm) "Gestionnaire des tâches débloqué"
 Check ($proc.HasExited -or -not (Get-Process -Id $proc.Id -ErrorAction SilentlyContinue)) "processus wscript du virus arrêté"
+
+Write-Host "== Ordinateur : rien n'est supprimé définitivement"
+Check (Test-Path $legitBat) "script .bat de l'utilisateur dans Démarrage conservé"
+schtasks /Query /TN "MareyaTestLegitime" 2>$null | Out-Null
+Check ($LASTEXITCODE -eq 0) "tâche d'un logiciel installé conservée"
+Check (Test-Path "$legitDir\maj.vbs") "script d'un logiciel installé conservé"
+$pcQ = "C:\Quarantaine Mareya USB Fix"
+Check (Test-Path $pcQ) "quarantaine de l'ordinateur créée"
+$weak = (Get-Acl $pcQ).Access | Where-Object {
+    $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -notin 'S-1-5-32-544', 'S-1-5-18' -and
+    ($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]::WriteData) }
+Check (-not $weak) "quarantaine de l'ordinateur : seuls les administrateurs peuvent y écrire"
+$pcLog = Join-Path $backing "..\restore-pc.log"
+$p = Start-Process $Exe -ArgumentList "/restore", "C:\", "/log", "`"$pcLog`"" -Wait -PassThru
+Get-Content $pcLog | ForEach-Object { Write-Host "    $_" }
+Check ($p.ExitCode -eq 0) "restauration de l'ordinateur sans erreur (code $($p.ExitCode))"
+$run = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "MareyaTestVirus" -ErrorAction SilentlyContinue
+Check ($run.MareyaTestVirus -eq "wscript.exe //B `"$evilRun`"") "valeur du registre restaurée à l'identique"
+schtasks /Query /TN "MareyaTestVirusTask" 2>$null | Out-Null
+Check ($LASTEXITCODE -eq 0) "tâche planifiée restaurée"
+Check ((Test-Path $evilRun) -and (Test-Path $evilTask) -and (Test-Path $evilStartup)) "scripts restaurés à leur place"
+Remove-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "MareyaTestVirus" -ErrorAction SilentlyContinue
+schtasks /Delete /TN "MareyaTestVirusTask" /F 2>$null | Out-Null
+schtasks /Delete /TN "MareyaTestLegitime" /F 2>$null | Out-Null
+Remove-Item $evilRun, $evilTask, $evilSleep, $evilStartup, $legitBat, $legitDir -Recurse -Force -ErrorAction SilentlyContinue
+
+Write-Host "== Protection automatique : la copie installée suit les nouvelles versions"
+$newDir = Join-Path $backing "..\version-recente"
+dotnet build "$PSScriptRoot\..\src\MareyaUSBFix\MareyaUSBFix.csproj" -c Release -o $newDir -p:Version=99.0.0 --nologo -v q | Out-Null
+$newExe = [IO.Path]::GetFullPath("$newDir\MareyaUSBFix.exe")
+$installed = Join-Path $env:ProgramFiles "Mareya USB Fix\MareyaUSBFix.exe"
+New-Item -ItemType Directory (Split-Path $installed) -Force | Out-Null
+Copy-Item $Exe $installed -Force
+schtasks /Create /TN "Mareya USB Fix" /TR "`"$installed`" /tray" /SC ONLOGON /RL HIGHEST /F | Out-Null
+$old = Start-Process $installed -ArgumentList "/tray" -PassThru
+Start-Sleep -Seconds 4
+Check (-not $old.HasExited) "(préparation) ancienne protection en marche"
+$prLog = Join-Path $backing "..\protection.log"
+$p = Start-Process $newExe -ArgumentList "/protection-refresh", "/log", "`"$prLog`"" -Wait -PassThru
+Get-Content $prLog | ForEach-Object { Write-Host "    $_" }
+Start-Sleep -Seconds 3
+Check ((Get-Item $installed).VersionInfo.FileVersion -like "99.0.0*") "copie installée remplacée par la version récente"
+Check ($old.HasExited) "ancienne protection arrêtée"
+$tray = @(Get-Process MareyaUSBFix -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed })
+Check ($tray.Count -eq 1) "nouvelle protection en marche, une seule fois ($($tray.Count))"
+$p = Start-Process $Exe -ArgumentList "/protection-refresh", "/log", "`"$prLog`"" -Wait -PassThru
+Check ((Get-Item $installed).VersionInfo.FileVersion -like "99.0.0*") "une version plus ancienne ne remplace pas la récente"
+schtasks /Delete /TN "Mareya USB Fix" /F | Out-Null
+$tray | Stop-Process -Force -ErrorAction SilentlyContinue
 
 # Nettoyage
 Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue

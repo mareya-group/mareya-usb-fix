@@ -21,8 +21,14 @@ namespace MareyaUSBFix.Core
         public bool Verified { get; set; }
         public long BytesBad { get; set; }
         public bool Cancelled { get; set; }
-        public bool Success => !Cancelled && BytesOverwritten > 0 && BytesBad == 0;
-        public string Method => "Formatage puis écrasement de tout l'espace par des données aléatoires (1 passe)" + (Verified ? ", relu et vérifié" : "");
+        /// <summary>Espace libre que l'écrasement n'a pas pu atteindre.</summary>
+        public long FreeLeft { get; set; }
+        /// <summary>Autres partitions du même disque physique : elles ne sont PAS effacées.</summary>
+        public int OtherPartitions { get; set; }
+        public const long MaxFreeLeft = 1L << 20;
+        public bool Complete => FreeLeft <= MaxFreeLeft;
+        public bool Success => !Cancelled && BytesOverwritten > 0 && BytesBad == 0 && Complete;
+        public string Method => "Formatage puis écrasement de tout l'espace accessible par des données aléatoires (1 passe)" + (Verified ? ", relu et vérifié" : "");
     }
 
     /// <summary>
@@ -60,6 +66,7 @@ namespace MareyaUSBFix.Core
                 r.Serial = DiskHealth.SerialLooksValid(h.Serial) ? h.Serial.Trim() : null;
             }
             catch { }
+            r.OtherPartitions = OtherPartitions(root);
 
             // 1. Formatage rapide (même système de fichiers ; FAT32 au-delà de 32 Go → exFAT, comme Windows)
             string fs = drive.DriveFormat;
@@ -73,15 +80,24 @@ namespace MareyaUSBFix.Core
             token.ThrowIfCancellationRequested();
 
             // 2. Écrasement de tout l'espace (+ vérification) — fichiers supprimés à la fin
-            var cap = CapacityTest.Run(root, CapacityTestMode.Full, progress, token, log, verify: verify);
+            var cap = CapacityTest.Run(root, CapacityTestMode.Full, progress, token, log, verify: verify, fillToEnd: true);
             r.BytesOverwritten = cap.BytesWritten;
             r.BytesBad = cap.BytesBad;
+            r.FreeLeft = cap.FreeLeft;
             r.Cancelled = cap.Cancelled;
             r.End = DateTime.Now;
             log(r.Success ? $"Effacement terminé : {r.BytesOverwritten / 1e9:0.00} Go écrasés." :
                 r.Cancelled ? "Effacement arrêté avant la fin : le support n'est PAS entièrement effacé." :
+                !r.Complete ? $"Effacement incomplet : {r.FreeLeft / 1e6:0} Mo n'ont pas été écrasés." :
                 "Effacement terminé avec des erreurs d'écriture : mémoire défaillante.");
             return r;
+        }
+
+        /// <summary>Nombre d'autres partitions sur le même disque physique (0 si inconnu).</summary>
+        public static int OtherPartitions(string root)
+        {
+            try { return Math.Max(0, DiskHealth.PartitionCount(root) - 1); }
+            catch { return 0; }
         }
 
         private static void Format(string root, string fs, string label)

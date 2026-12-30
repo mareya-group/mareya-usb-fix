@@ -220,6 +220,10 @@ namespace MareyaUSBFix.Core
             if (n.MediaErrors > 0) r.Raise(HealthVerdict.Warning, $"{n.MediaErrors} erreur(s) de données enregistrée(s) par le SSD.");
         }
 
+        /// <summary>Nombre de partitions du disque physique qui porte ce lecteur (0 si inconnu).</summary>
+        public static int PartitionCount(string driveRoot) =>
+            Convert.ToInt32(FindPhysicalDisk(driveRoot.Substring(0, 2))?["Partitions"] ?? 0);
+
         private static ManagementObject FindPhysicalDisk(string letter)
         {
             using (var parts = new ManagementObjectSearcher(

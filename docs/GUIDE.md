@@ -53,6 +53,10 @@ sont déplacés dans le dossier **« Quarantaine Mareya USB Fix »** à la racin
 rendus inoffensifs (extension `.quarantaine`). Si un élément vous appartenait, déplacez-le hors de
 ce dossier et retirez `.quarantaine` de son nom. Quand tout va bien, vous pouvez supprimer ce dossier.
 
+Il en va de même pour ce qui est retiré de l'**ordinateur** (scripts, lancements automatiques,
+tâches planifiées) : ouvrez la page **Quarantaine** et choisissez la tuile **C:** pour les remettre
+en place.
+
 Un dossier ou un programme (.exe) n'est **jamais** retiré d'office parce qu'il est caché : vos
 installateurs sont simplement réaffichés.
 
@@ -71,6 +75,7 @@ Cochez **Protection automatique** en bas de la fenêtre :
 - une notification indique le résultat.
 
 Idéal pour un cybercafé, une école, un bureau ou un photocopieur où beaucoup de clés passent.
+Quand vous lancez une version plus récente du logiciel, la protection se met à jour avec elle.
 Pour l'arrêter : clic droit sur l'icône, puis **Désactiver la protection automatique**.
 
 ## Ce que le logiciel nettoie
@@ -125,7 +130,8 @@ support, cliquez sur **« Effacer définitivement »** et tapez sa lettre pour c
 formate, écrase tout son espace avec des données aléatoires (puis les relit si « vérifier » est coché)
 et le rend vide. Comptez environ 1 h pour 100 Go en USB 3 (le double avec la vérification). À la fin,
 **« Certificat d'effacement »** crée une attestation pour le client. Le disque de Windows et la clé
-d'où tourne le logiciel ne peuvent jamais être effacés.
+d'où tourne le logiciel ne peuvent jamais être effacés. Si le disque a plusieurs partitions, seule celle
+que vous choisissez est effacée : le logiciel et le certificat le précisent.
 
 ## 6 ter. Registre de l'atelier (onglet « Registre »)
 

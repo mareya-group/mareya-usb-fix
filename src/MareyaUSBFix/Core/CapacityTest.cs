@@ -39,6 +39,8 @@ namespace MareyaUSBFix.Core
         public long FirstBadOffset { get; set; } = -1;
         public long UsedBeforeTest { get; set; }
         public long DriveSize { get; set; }
+        /// <summary>Espace resté libre une fois le support rempli jusqu'au bout (effacement).</summary>
+        public long FreeLeft { get; set; }
         public int Samples { get; set; }
         public int BadSamples { get; set; }
         /// <summary>Écart entre deux blocs témoins (test rapide).</summary>
@@ -100,7 +102,7 @@ namespace MareyaUSBFix.Core
         private const long SpeedTestSize = 256L << 20;
 
         public static CapacityTestResult Run(string root, CapacityTestMode mode, IProgress<CapacityProgress> progress,
-            CancellationToken token, Action<string> log = null, long limitBytes = 0, bool verify = true)
+            CancellationToken token, Action<string> log = null, long limitBytes = 0, bool verify = true, bool fillToEnd = false)
         {
             log = log ?? (_ => { });
             if (DriveScanner.IsSystemDrive(root))
@@ -116,7 +118,7 @@ namespace MareyaUSBFix.Core
                 finally { DeleteFolder(folder); log("Fichier de test supprimé."); }
             }
 
-            long free = drive.AvailableFreeSpace - Margin;
+            long free = drive.AvailableFreeSpace - (fillToEnd ? 0 : Margin);
             long target = mode == CapacityTestMode.Speed ? Math.Min(SpeedTestSize, free) : free;
             if (limitBytes > 0) target = Math.Min(target, limitBytes);
             target = target / Block * Block;
@@ -167,6 +169,12 @@ namespace MareyaUSBFix.Core
                     fileIndex++;
                 }
                 result.BytesWritten = written;
+                if (fillToEnd && !token.IsCancellationRequested)
+                {
+                    result.BytesWritten += FillRemainder(Path.Combine(folder, "reste.bin"));
+                    result.FreeLeft = drive.AvailableFreeSpace;
+                    log($"Espace libre restant non écrasé : {result.FreeLeft / 1024} Kio.");
+                }
                 result.WriteMBps = written / 1e6 / Math.Max(sw.Elapsed.TotalSeconds, 0.001);
                 log($"Écriture terminée : {written / 1e9:0.00} Go à {result.WriteMBps:0.0} Mo/s.");
 
@@ -211,6 +219,34 @@ namespace MareyaUSBFix.Core
                 DeleteFolder(folder);
                 log("Fichiers de test supprimés.");
             }
+        }
+
+        /// <summary>
+        /// Remplit le dernier mégaoctet, trop petit pour un bloc entier, par morceaux de plus en plus petits.
+        /// </summary>
+        private static long FillRemainder(string path)
+        {
+            long total = 0;
+            using (var rng = System.Security.Cryptography.RandomNumberGenerator.Create())
+            using (var f = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1, FileOptions.WriteThrough))
+            {
+                foreach (int size in new[] { 64 * 1024, 4096, 512 })
+                {
+                    var chunk = new byte[size];
+                    while (true)
+                    {
+                        rng.GetBytes(chunk);
+                        long before = f.Position;
+                        try { f.Write(chunk, 0, size); total += size; }
+                        catch (IOException ex) when ((ex.HResult & 0xFFFF) == 112 || (ex.HResult & 0xFFFF) == 39)
+                        {
+                            f.Position = before;
+                            break; // plus de place pour cette taille
+                        }
+                    }
+                }
+            }
+            return total;
         }
 
         // ---------- Test rapide (blocs témoins) ----------

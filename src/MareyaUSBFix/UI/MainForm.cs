@@ -93,6 +93,9 @@ namespace MareyaUSBFix.UI
                 // Nouvelle version publiée ? (en silence, sans bloquer)
                 Shown += async (s, e) =>
                 {
+                    // la protection installée suit la version lancée (sinon une vieille copie continue de tourner)
+                    try { await System.Threading.Tasks.Task.Run(() => AutoProtection.RefreshIfOutdated()); }
+                    catch { /* réessayé au prochain lancement */ }
                     string latest = await UpdateCheck.LatestAsync();
                     if (UpdateCheck.IsNewer(latest, Theme.Version) && !IsDisposed)
                     {
@@ -334,7 +337,7 @@ namespace MareyaUSBFix.UI
                 if (_autoProtect.Checked)
                 {
                     AutoProtection.Enable();
-                    Process.Start(new ProcessStartInfo(AutoProtection.InstalledExe, AutoProtection.TrayArgument) { UseShellExecute = true });
+                    AutoProtection.StartTray();
                     MessageBox.Show(this, "Protection automatique activée : Mareya USB Fix démarrera avec Windows et nettoiera chaque clé branchée.",
                         "Protection automatique", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }

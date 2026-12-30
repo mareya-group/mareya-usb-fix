@@ -47,6 +47,7 @@ namespace MareyaUSBFix
                               || a.Equals("/battery", StringComparison.OrdinalIgnoreCase)
                               || a.Equals("/pcinfo", StringComparison.OrdinalIgnoreCase)
                               || a.Equals("/wipe", StringComparison.OrdinalIgnoreCase)
+                              || a.Equals("/protection-refresh", StringComparison.OrdinalIgnoreCase)
                               || a.Equals("/stress", StringComparison.OrdinalIgnoreCase)))
                 return RunCommandLine(args);
 
@@ -123,6 +124,14 @@ namespace MareyaUSBFix
                     Log("Certificat : " + string.Join(" | ", MareyaUSBFix.UI.WipePage.BuildCertificate(wr).Rows.Select(r => r.Key + " = " + r.Value)));
                     return wr.Success ? 0 : 1;
                 }
+                catch (Exception ex) { Log("Erreur : " + ex.Message); return -1; }
+                finally { if (!string.IsNullOrEmpty(logFile)) File.WriteAllLines(logFile, lines); }
+            }
+
+            // MareyaUSBFix.exe /protection-refresh : met à jour la copie utilisée par la protection automatique
+            if (Flag("/protection-refresh"))
+            {
+                try { Log(AutoProtection.RefreshIfOutdated() ? "Protection mise à jour." : "Protection : rien à mettre à jour."); return 0; }
                 catch (Exception ex) { Log("Erreur : " + ex.Message); return -1; }
                 finally { if (!string.IsNullOrEmpty(logFile)) File.WriteAllLines(logFile, lines); }
             }
