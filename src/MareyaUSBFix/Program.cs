@@ -14,6 +14,8 @@ namespace MareyaUSBFix
         [DllImport("kernel32.dll")]
         private static extern bool AttachConsole(int processId);
 
+        private static readonly string[] ToolCommands = { "/recover", "/backup", "/cleanup", "/cleanup-run", "/startup", "/startup-off", "/startup-on", "/apply-update", "/parse-release" };
+
         [STAThread]
         private static int Main(string[] args)
         {
@@ -48,6 +50,7 @@ namespace MareyaUSBFix
                               || a.Equals("/pcinfo", StringComparison.OrdinalIgnoreCase)
                               || a.Equals("/wipe", StringComparison.OrdinalIgnoreCase)
                               || a.Equals("/protection-refresh", StringComparison.OrdinalIgnoreCase)
+                              || ToolCommands.Contains(a, StringComparer.OrdinalIgnoreCase)
                               || a.Equals("/stress", StringComparison.OrdinalIgnoreCase)))
                 return RunCommandLine(args);
 
@@ -56,6 +59,62 @@ namespace MareyaUSBFix
             bool tray = args.Any(a => a.Equals(AutoProtection.TrayArgument, StringComparison.OrdinalIgnoreCase));
             Application.Run(tray ? (ApplicationContext)new TrayContext() : new ApplicationContext(new MainForm()));
             return 0;
+        }
+
+        /// <summary>
+        /// Outils en ligne de commande :
+        ///   /recover E:\ F:\Dossier [/deep]     fichiers supprimés de E: enregistrés dans F:\Dossier
+        ///   /backup C:\Users\Awa\Documents F:\  copie vérifiée
+        ///   /cleanup | /cleanup-run temp        place récupérable | nettoyage d'une famille
+        ///   /startup | /startup-off nom | /startup-on nom
+        ///   /apply-update nouveau.exe empreinte | /parse-release reponse.json   (tests)
+        /// </summary>
+        private static int RunTool(string[] args, Action<string> log, bool deep)
+        {
+            int at = Array.FindIndex(args, a => ToolCommands.Contains(a, StringComparer.OrdinalIgnoreCase));
+            string A(int n) => at + n < args.Length && !args[at + n].StartsWith("/") ? args[at + n] : throw new ArgumentException("argument manquant");
+            var none = System.Threading.CancellationToken.None;
+            switch (args[at].ToLowerInvariant())
+            {
+                case "/recover":
+                    string root = Path.GetPathRoot(A(1)), folder = Path.GetFullPath(A(2));
+                    if (string.Equals(root, Path.GetPathRoot(folder), StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("la destination doit être un autre lecteur");
+                    using (var v = new Core.Recovery.RawVolume(root))
+                    {
+                        var s = Core.Recovery.FileRecovery.Scan(v, deep, null, none, log);
+                        foreach (var f in s.Files.Take(200)) log($"  {f.State} {f.Size} {f.FullPath}");
+                        var r = Core.Recovery.FileRecovery.Save(v, s.Files, folder, null, none, log, @"\\?\");
+                        return r.Failed;
+                    }
+                case "/backup":
+                    var src = new BackupSource { User = "Test", Label = Path.GetFileName(A(1).TrimEnd('\\')), Path = Path.GetFullPath(A(1)) };
+                    Backup.Measure(src, none);
+                    var b = Backup.Run(new[] { src }, A(2), null, none, log);
+                    log("Dossier : " + b.Folder);
+                    return b.Errors.Count;
+                case "/cleanup":
+                    foreach (var i in Cleanup.Scan()) log($"{i.Id} : {i.Files} fichier(s), {i.Bytes / 1e6:0.0} Mo — {i.Title}");
+                    return 0;
+                case "/cleanup-run":
+                    Cleanup.Run(Cleanup.Scan().Where(i => i.Id == A(1)), log);
+                    return 0;
+                case "/startup":
+                    foreach (var i in StartupPrograms.List()) log($"{(i.Enabled ? "activé" : "désactivé")} : {i.Name} — {i.Command}{(i.Security ? " [sécurité]" : "")}");
+                    return 0;
+                case "/startup-off":
+                case "/startup-on":
+                    var p = StartupPrograms.List().First(i => i.Name == A(1));
+                    StartupPrograms.SetEnabled(p, args[at].EndsWith("on", StringComparison.OrdinalIgnoreCase));
+                    return 0;
+                case "/apply-update":
+                    log("Installé : " + Updater.Install(A(1), A(2), null));
+                    return 0;
+                case "/parse-release":
+                    var info = Updater.Parse(File.ReadAllText(A(1)));
+                    log($"version {info?.Version} | installable {info?.CanInstall} | {info?.Url} | {info?.Sha256}");
+                    return info != null && info.CanInstall ? 0 : 1;
+            }
+            return -1;
         }
 
         /// <summary>
@@ -124,6 +183,13 @@ namespace MareyaUSBFix
                     Log("Certificat : " + string.Join(" | ", MareyaUSBFix.UI.WipePage.BuildCertificate(wr).Rows.Select(r => r.Key + " = " + r.Value)));
                     return wr.Success ? 0 : 1;
                 }
+                catch (Exception ex) { Log("Erreur : " + ex.Message); return -1; }
+                finally { if (!string.IsNullOrEmpty(logFile)) File.WriteAllLines(logFile, lines); }
+            }
+
+            if (args.Any(a => ToolCommands.Contains(a, StringComparer.OrdinalIgnoreCase)))
+            {
+                try { return RunTool(args, Log, Flag("/deep")); }
                 catch (Exception ex) { Log("Erreur : " + ex.Message); return -1; }
                 finally { if (!string.IsNullOrEmpty(logFile)) File.WriteAllLines(logFile, lines); }
             }

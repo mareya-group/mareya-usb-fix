@@ -17,6 +17,9 @@ namespace MareyaUSBFix.UI
     {
         private readonly RepairPage _repair = new RepairPage();
         private readonly DiagnosticPanel _diagnostic = new DiagnosticPanel();
+        private readonly RecoveryPage _recovery = new RecoveryPage();
+        private readonly BackupPage _backup = new BackupPage();
+        private readonly CleanupPage _cleanup = new CleanupPage();
         private readonly WipePage _wipe = new WipePage();
         private readonly RegistryPage _registry = new RegistryPage();
         private readonly ModernButton _update = new ModernButton("Mise à jour", ButtonKind.Primary, Theme.Icons.Refresh) { Visible = false };
@@ -34,14 +37,22 @@ namespace MareyaUSBFix.UI
         private readonly ToggleSwitch _autoProtect = new ToggleSwitch("Protection automatique") { TextColor = Color.White, Font = Theme.Bold };
         private readonly bool _demo;
         private DriveEntry _selected;
+        private ReleaseInfo _release;
         private DeviceWatcher _watcher;
         private int _page = -1;
+
+        // Ordre du menu : les numéros suivent le tableau Pages
+        private const int RepairIndex = 0, RecoveryIndex = 1, BackupIndex = 2, DiagnosticIndex = 3, WipeIndex = 4, CleanupIndex = 5,
+                          BatteryIndex = 6, PcIndex = 7, RegistryIndex = 8, QuarantineIndex = 9, AboutIndex = 10;
 
         private static readonly (string title, string subtitle, string icon)[] Pages =
         {
             ("Réparation", "Supprime le virus « raccourci » et récupère vos fichiers cachés.", Theme.Icons.Shield),
+            ("Récupération", "Retrouve les fichiers supprimés d'une clé ou d'un disque, même formaté.", RecoveryPage.RecoveryIcon),
+            ("Sauvegarde", "Copie les documents, photos et le bureau du client avant une intervention.", BackupPage.BackupIcon),
             ("Diagnostic", "Santé du disque et test d'authenticité (fausses clés, vitesse réelle).", Theme.Icons.Health),
             ("Effacement", "Efface définitivement une clé ou un disque, avec un certificat pour le client.", WipePage.WipeIcon),
+            ("Nettoyage", "Libère de la place et allège le démarrage de ce PC.", CleanupPage.CleanupIcon),
             ("Batterie", "Santé de la batterie d'un ordinateur portable : usure, capacité réelle, cycles.", "\uE83F"),
             ("Fiche PC", "Configuration complète de l'ordinateur, à envoyer ou imprimer pour la vente.", PcPage.PcIcon),
             ("Registre", "Historique de toutes les interventions de l'atelier.", RegistryPage.RegistryIcon),
@@ -69,8 +80,11 @@ namespace MareyaUSBFix.UI
             BuildLayout();
             _repair.BusyChanged += OnBusyChanged;
             _diagnostic.BusyChanged += OnBusyChanged;
-            _pc.OpenBattery += () => ShowPage(3);
+            _pc.OpenBattery += () => ShowPage(BatteryIndex);
             _wipe.BusyChanged += OnBusyChanged;
+            _recovery.BusyChanged += OnBusyChanged;
+            _backup.BusyChanged += OnBusyChanged;
+            _cleanup.BusyChanged += OnBusyChanged;
 
             if (demo) LoadDemo();
             else
@@ -86,7 +100,7 @@ namespace MareyaUSBFix.UI
                     {
                         LoadDrives();
                         SelectDrive(root);
-                        if (_page == 0 && !_repair.Busy) _ = _repair.ScanAsync();
+                        if (_page == RepairIndex && !_repair.Busy) _ = _repair.ScanAsync();
                     };
                 };
                 FormClosed += (s, e) => _watcher?.Dispose();
@@ -96,10 +110,11 @@ namespace MareyaUSBFix.UI
                     // la protection installée suit la version lancée (sinon une vieille copie continue de tourner)
                     try { await System.Threading.Tasks.Task.Run(() => AutoProtection.RefreshIfOutdated()); }
                     catch { /* réessayé au prochain lancement */ }
-                    string latest = await UpdateCheck.LatestAsync();
-                    if (UpdateCheck.IsNewer(latest, Theme.Version) && !IsDisposed)
+                    await System.Threading.Tasks.Task.Run(() => Updater.RemoveOldVersion());
+                    _release = await UpdateCheck.LatestAsync();
+                    if (_release != null && UpdateCheck.IsNewer(_release.Version, Theme.Version) && !IsDisposed)
                     {
-                        _update.Text = "Nouvelle version " + latest;
+                        _update.Text = "Installer la version " + _release.Version;
                         _update.Visible = true;
                         _update.Location = new Point(_refresh.Left - _update.Width - 10, 8);
                     }
@@ -114,32 +129,32 @@ namespace MareyaUSBFix.UI
         {
             // Menu latéral
             var sidebar = new Panel { Dock = DockStyle.Left, Width = 236, BackColor = Theme.Navy };
-            var brand = new Panel { Dock = DockStyle.Top, Height = 100, BackColor = Theme.Navy };
-            var logo = new PictureBox { Size = new Size(40, 40), Location = new Point(22, 30), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Theme.Navy };
+            var brand = new Panel { Dock = DockStyle.Top, Height = 84, BackColor = Theme.Navy };
+            var logo = new PictureBox { Size = new Size(40, 40), Location = new Point(22, 22), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Theme.Navy };
             try { logo.Image = new Icon(Theme.AppIcon, 64, 64).ToBitmap(); } catch { }
             brand.Controls.Add(logo);
-            brand.Controls.Add(new Label { Text = "Mareya", Font = Theme.Heading, ForeColor = Color.White, AutoSize = true, Location = new Point(72, 28), BackColor = Theme.Navy });
-            brand.Controls.Add(new Label { Text = "USB Fix  ·  v" + Theme.Version, Font = Theme.Small, ForeColor = Color.FromArgb(0x9F, 0xB3, 0xD6), AutoSize = true, Location = new Point(73, 52), BackColor = Theme.Navy });
+            brand.Controls.Add(new Label { Text = "Mareya", Font = Theme.Heading, ForeColor = Color.White, AutoSize = true, Location = new Point(72, 20), BackColor = Theme.Navy });
+            brand.Controls.Add(new Label { Text = "USB Fix  ·  v" + Theme.Version, Font = Theme.Small, ForeColor = Color.FromArgb(0x9F, 0xB3, 0xD6), AutoSize = true, Location = new Point(73, 44), BackColor = Theme.Navy });
 
-            var navFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Navy, Padding = new Padding(0, 6, 0, 0) };
+            var navFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Navy, Padding = new Padding(0, 2, 0, 0) };
             for (int i = 0; i < Pages.Length; i++)
             {
                 int index = i;
-                var item = new NavItem(Pages[i].title, Pages[i].icon) { Dock = DockStyle.None, Width = 236, Margin = new Padding(0, 0, 0, 2) };
+                var item = new NavItem(Pages[i].title, Pages[i].icon) { Dock = DockStyle.None, Width = 236, Height = 38, Margin = new Padding(0, 0, 0, 1) };
                 item.Click += (s, e) => ShowPage(index);
                 _nav.Add(item);
                 navFlow.Controls.Add(item);
             }
 
-            var protect = new Panel { Dock = DockStyle.Bottom, Height = 94, BackColor = Theme.Navy, Padding = new Padding(20, 0, 16, 20) };
-            _autoProtect.Location = new Point(18, 16);
+            var protect = new Panel { Dock = DockStyle.Bottom, Height = 80, BackColor = Theme.Navy, Padding = new Padding(20, 0, 16, 8) };
+            _autoProtect.Location = new Point(18, 6);
             _autoProtect.Width = 216;
             protect.Controls.Add(_autoProtect);
             protect.Controls.Add(new Label
             {
                 Text = "Nettoie automatiquement chaque clé dès qu'elle est branchée.",
                 Font = Theme.Small, ForeColor = Color.FromArgb(0x9F, 0xB3, 0xD6), BackColor = Theme.Navy,
-                Location = new Point(20, 50), Size = new Size(204, 40)
+                Location = new Point(20, 38), Size = new Size(204, 38)
             });
 
             // Signature, tout en bas du menu
@@ -169,7 +184,7 @@ namespace MareyaUSBFix.UI
                 _refresh.Location = new Point(header.Width - _refresh.Width, 8);
                 _update.Location = new Point(_refresh.Left - _update.Width - 10, 8);
             };
-            _update.Click += (s, e) => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(AboutPage.ReleasesUrl) { UseShellExecute = true }); } catch { } };
+            _update.Click += async (s, e) => await UpdateAsync();
             _driveStrip.Controls.Add(_tiles);
             _driveStrip.Resize += (s, e) => LayoutTiles();
 
@@ -188,19 +203,22 @@ namespace MareyaUSBFix.UI
             for (int i = 0; i < _nav.Count; i++) _nav[i].Selected = i == index;
             _pageTitle.Text = Pages[index].title;
             _pageSubtitle.Text = Pages[index].subtitle;
-            _driveStrip.Visible = index <= 2 || index == 6;
-            _refresh.Visible = index != 7; // rien à actualiser sur « À propos »
+            _driveStrip.Visible = index <= WipeIndex || index == QuarantineIndex;
+            _refresh.Visible = index != AboutIndex; // rien à actualiser sur « À propos »
 
-            Control[] pages = { _repair, _diagnostic, _wipe, _battery, _pc, _registry, _quarantine, _about };
+            Control[] pages = { _repair, _recovery, _backup, _diagnostic, _wipe, _cleanup, _battery, _pc, _registry, _quarantine, _about };
             Control page = pages[index];
             _host.SuspendLayout();
             _host.Controls.Clear();
             _host.Controls.Add(page);
             _host.ResumeLayout();
-            if (index == 6 && !_demo) _quarantine.Reload();
-            if (index == 5 && !_demo) _registry.Reload();
-            if (index == 4 && !_demo && !_pc.Busy) _ = _pc.AnalyseAsync();
-            if (index == 3 && !_demo && !_battery.Busy) _ = _battery.AnalyseAsync();
+            if (_demo) return;
+            if (index == QuarantineIndex) _quarantine.SetDrive(_selected);
+            if (index == RegistryIndex) _registry.Reload();
+            if (index == PcIndex && !_pc.Busy) _ = _pc.AnalyseAsync();
+            if (index == BatteryIndex && !_battery.Busy) _ = _battery.AnalyseAsync();
+            if (index == BackupIndex) _ = _backup.ReloadAsync();
+            if (index == CleanupIndex) _ = _cleanup.ReloadAsync();
         }
 
         // ---------- Lecteurs (tuiles) ----------
@@ -211,16 +229,18 @@ namespace MareyaUSBFix.UI
             string done;
             switch (_page)
             {
-                case 3: if (_battery.Busy) return; _ = _battery.AnalyseAsync(); done = "Analyse de la batterie relancée."; break;
-                case 4: if (_pc.Busy) return; _ = _pc.AnalyseAsync(); done = "Analyse du PC relancée."; break;
-                case 5: _registry.Reload(); done = "Registre rechargé."; break;
+                case BatteryIndex: if (_battery.Busy) return; _ = _battery.AnalyseAsync(); done = "Analyse de la batterie relancée."; break;
+                case PcIndex: if (_pc.Busy) return; _ = _pc.AnalyseAsync(); done = "Analyse du PC relancée."; break;
+                case RegistryIndex: _registry.Reload(); done = "Registre rechargé."; break;
+                case CleanupIndex: if (_cleanup.Busy) return; _ = _cleanup.ReloadAsync(); done = "Analyse relancée."; break;
                 default:
                     if (AnyBusy) return;
                     LoadDrives();
                     int n = _tiles.Controls.OfType<DriveTile>().Count();
-                    if (_page == 6) _quarantine.Reload();
+                    if (_page == QuarantineIndex) _quarantine.Reload();
+                    if (_page == BackupIndex) _ = _backup.ReloadAsync();
                     done = n == 0 ? "Aucun disque détecté." : $"Liste actualisée : {n} disque{(n > 1 ? "s" : "")} détecté{(n > 1 ? "s" : "")}.";
-                    if (_page == 1 && _diagnostic.RefreshHealth()) done += " Santé vérifiée à nouveau.";
+                    if (_page == DiagnosticIndex && _diagnostic.RefreshHealth()) done += " Santé vérifiée à nouveau.";
                     break;
             }
             FlashSubtitle("✓ " + done);
@@ -304,7 +324,9 @@ namespace MareyaUSBFix.UI
             _repair.SetDrive(entry);
             _diagnostic.SetDrive(entry);
             _wipe.SetDrive(entry);
-            if (_page == 6 || force) _quarantine.SetDrive(entry);
+            _recovery.SetDrive(entry);
+            _backup.SetDrive(entry);
+            if (_page == QuarantineIndex || force) _quarantine.SetDrive(entry);
         }
 
         /// <summary>Les tuiles se partagent la largeur disponible ; défilement seulement s'il y a beaucoup de disques.</summary>
@@ -319,13 +341,51 @@ namespace MareyaUSBFix.UI
             _driveStrip.Height = overflow ? 126 : 108;
         }
 
-        private bool AnyBusy => _repair.Busy || _diagnostic.Busy || _wipe.Busy;
+        private bool AnyBusy => _repair.Busy || _diagnostic.Busy || _wipe.Busy || _recovery.Busy || _backup.Busy;
 
         private void OnBusyChanged()
         {
             bool busy = AnyBusy;
             _refresh.Enabled = !busy;
             foreach (var t in _tiles.Controls.OfType<DriveTile>()) t.Enabled = !busy || t.Selected;
+        }
+
+        // ---------- Mise à jour en un clic ----------
+
+        private async System.Threading.Tasks.Task UpdateAsync()
+        {
+            if (AnyBusy || _cleanup.Busy || _pc.Busy)
+            {
+                MessageBox.Show(this, "Un travail est en cours : attendez qu'il soit terminé avant de mettre à jour.", "Mise à jour", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (_release == null || !_release.CanInstall) { OpenReleasePage(); return; }
+            if (MessageBox.Show(this, $"Installer la version {_release.Version} ?\n\nLe logiciel se ferme puis se rouvre à jour, au même endroit.", "Mise à jour", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            string label = _update.Text, file = null;
+            _update.Enabled = false;
+            Enabled = false; // aucun travail ne doit démarrer pendant le remplacement
+            try
+            {
+                var progress = new Progress<int>(p => _update.Text = $"Téléchargement {p} %");
+                file = await System.Threading.Tasks.Task.Run(() => Updater.Download(_release, ((IProgress<int>)progress).Report));
+                bool fromProtection = AutoProtection.IsEnabled && AutoProtection.IsInstalledCopy;
+                string exe = Updater.Install(file, _release.Sha256, _release.Version);
+                Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true })?.Dispose();
+                if (fromProtection) AutoProtection.StartTray(); // cette fenêtre appartenait à la protection : la relancer
+                Application.Exit();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException || ex is System.Net.WebException || ex is System.ComponentModel.Win32Exception)
+            {
+                Enabled = true; _update.Enabled = true; _update.Text = label;
+                if (MessageBox.Show(this, "La mise à jour n'a pas pu s'installer : " + ex.Message + "\n\nVotre version actuelle continue de fonctionner. Ouvrir la page de téléchargement ?", "Mise à jour", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                    OpenReleasePage();
+            }
+            finally { try { if (file != null) File.Delete(file); } catch (IOException) { } }
+        }
+
+        private static void OpenReleasePage()
+        {
+            try { Process.Start(new ProcessStartInfo(AboutPage.ReleasesUrl) { UseShellExecute = true }); } catch (System.ComponentModel.Win32Exception) { }
         }
 
         // ---------- Protection automatique ----------
@@ -374,6 +434,9 @@ namespace MareyaUSBFix.UI
             _battery.LoadDemo();
             _pc.LoadDemo();
             _wipe.LoadDemo();
+            _recovery.LoadDemo();
+            _backup.LoadDemo();
+            _cleanup.LoadDemo();
             _registry.LoadDemo();
             _quarantine.LoadDemo();
         }
@@ -385,13 +448,13 @@ namespace MareyaUSBFix.UI
             using (var form = new MainForm(demo: true) { StartPosition = FormStartPosition.Manual, Location = new Point(0, 0), ShowInTaskbar = false })
             {
                 form.Show();
-                string[] names = { "1-reparation", "2-diagnostic", "3-effacement", "4-batterie", "5-fiche-pc", "6-registre", "7-quarantaine", "8-a-propos" };
+string[] names = { "01-reparation", "02-recuperation", "03-sauvegarde", "04-diagnostic", "05-effacement", "06-nettoyage", "07-batterie", "08-fiche-pc", "09-registre", "10-quarantaine", "11-a-propos" };
                 for (int i = 0; i < names.Length; i++)
                 {
                     form.ShowPage(i);
-                    if (i == 1) form.SelectDrive(@"C:\", force: false);
+                    if (i == DiagnosticIndex) form.SelectDrive(@"C:\", force: false);
                     for (int k = 0; k < 10; k++) { Application.DoEvents(); System.Threading.Thread.Sleep(30); }
-                    if (i == 1) form._diagnostic.LoadDemo();
+                    if (i == DiagnosticIndex) form._diagnostic.LoadDemo();
                     for (int k = 0; k < 10; k++) { Application.DoEvents(); System.Threading.Thread.Sleep(30); }
                     using (var bmp = new Bitmap(form.Width, form.Height))
                     {
@@ -409,23 +472,23 @@ namespace MareyaUSBFix.UI
                 using (var bmp = new Bitmap(kb.Width, kb.Height))
                 {
                     kb.DrawToBitmap(bmp, new Rectangle(0, 0, kb.Width, kb.Height));
-                    bmp.Save(Path.Combine(folder, "10-test-clavier.png"), System.Drawing.Imaging.ImageFormat.Png);
+                    bmp.Save(Path.Combine(folder, "15-test-clavier.png"), System.Drawing.Imaging.ImageFormat.Png);
                 }
                 kb.Close();
             }
             // Exemples de rapports client
-            using (var b = BatteryPage.BuildReport(DemoBattery()).Render()) b.Save(Path.Combine(folder, "7-rapport-batterie.png"), System.Drawing.Imaging.ImageFormat.Png);
+            using (var b = BatteryPage.BuildReport(DemoBattery()).Render()) b.Save(Path.Combine(folder, "12-rapport-batterie.png"), System.Drawing.Imaging.ImageFormat.Png);
             var sheet = PcPage.BuildSheet(PcPage.DemoPc(), PcPage.DemoChecks(), PcPage.DemoTests());
             sheet.Rows.Insert(0, new KeyValuePair<string, string>("Prix", "3 500 000 FG"));
             sheet.Rows.Insert(1, new KeyValuePair<string, string>("Garantie", "3 mois"));
-            using (var b = sheet.Render()) b.Save(Path.Combine(folder, "9-fiche-pc.png"), System.Drawing.Imaging.ImageFormat.Png);
-            using (var b = WipePage.BuildCertificate(WipePage.DemoResult()).Render()) b.Save(Path.Combine(folder, "11-certificat-effacement.png"), System.Drawing.Imaging.ImageFormat.Png);
+            using (var b = sheet.Render()) b.Save(Path.Combine(folder, "13-fiche-pc.png"), System.Drawing.Imaging.ImageFormat.Png);
+            using (var b = WipePage.BuildCertificate(WipePage.DemoResult()).Render()) b.Save(Path.Combine(folder, "14-certificat-effacement.png"), System.Drawing.Imaging.ImageFormat.Png);
             var disk = new ClientReport { Kind = "Test du disque", Device = "Disque externe USB (SSD) E: — 1024 Go annoncés", Tone = ReportTone.Bad, Verdict = "FAUX OU DÉFECTUEUX",
                 VerdictDetail = "Des données écrites ont été perdues : la capacité annoncée n'est pas réelle ou la mémoire est défaillante.", Client = "Mamadou Diallo", ClientDevice = "SSD externe 1 To" };
             disk.Row("Test effectué", "Test rapide (zones témoins)").Row("Zones perdues", "871 sur 953").Row("Vitesse d'écriture", "11,2 Mo/s").Row("Modèle", "JMicron SCSI Disk Device").Row("Numéro de série", "Illisible (suspect)");
             disk.Notes.Add("N'y stockez rien d'important : les fichiers peuvent disparaître sans prévenir.");
             disk.Notes.Add("Numéro de série illisible : fréquent sur les faux disques et fausses clés.");
-            using (var b = disk.Render()) b.Save(Path.Combine(folder, "8-rapport-disque.png"), System.Drawing.Imaging.ImageFormat.Png);
+            using (var b = disk.Render()) b.Save(Path.Combine(folder, "16-rapport-disque.png"), System.Drawing.Imaging.ImageFormat.Png);
         }
 
         private static Core.BatteryReport DemoBattery()

@@ -26,6 +26,9 @@ namespace MareyaUSBFix.Core
 
         public static bool IsEnabled => File.Exists(TaskFile);
 
+        /// <summary>Ce programme est-il la copie utilisée par la protection ?</summary>
+        public static bool IsInstalledCopy => SamePath(Assembly.GetExecutingAssembly().Location, InstalledExe);
+
         public static void Enable()
         {
             string current = Assembly.GetExecutingAssembly().Location;

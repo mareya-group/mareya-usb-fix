@@ -50,13 +50,26 @@ namespace MareyaUSBFix.UI
 
         public void SetRows(IEnumerable<CheckRow> rows)
         {
+            int previous = _rows.Count;
             _rows.Clear();
             _rows.AddRange(rows);
             _hover = -1;
+            // colonnes alignées : largeur de la plus longue étiquette (calculée une fois, la liste peut être très longue)
+            _anyCheckable = _rows.Any(r => r.Checkable);
+            _pillColumn = _rows.Select(r => r.Pill).Where(p => !string.IsNullOrEmpty(p)).Distinct()
+                .Select(p => TextRenderer.MeasureText(p, Theme.Small).Width + 30).DefaultIfEmpty(0).Max();
+            _rightColumn = Math.Min(150, _rows.Select(r => r.Right).Where(p => !string.IsNullOrEmpty(p)).Take(500)
+                .Select(p => TextRenderer.MeasureText(p, Theme.Small).Width + 8).DefaultIfEmpty(0).Max());
+            // une simple mise à jour (case cochée, taille calculée) ne doit pas faire remonter la liste
+            int keep = _rows.Count == previous ? _scroll.Value : 0;
             _scroll.Value = 0;
             UpdateScroll();
+            _scroll.Value = Math.Min(keep, Math.Max(0, _scroll.Maximum - _scroll.LargeChange + 1));
             Invalidate();
         }
+
+        private bool _anyCheckable;
+        private int _pillColumn, _rightColumn;
 
         public void Clear() => SetRows(Enumerable.Empty<CheckRow>());
 
@@ -119,16 +132,8 @@ namespace MareyaUSBFix.UI
                 return;
             }
 
-            // colonne d'étiquettes alignée : largeur de la plus longue étiquette
-            int pillColumn = 0, rightColumn = 0;
-            foreach (var r in _rows)
-                if (!string.IsNullOrEmpty(r.Right)) rightColumn = Math.Max(rightColumn, TextRenderer.MeasureText(r.Right, Theme.Small).Width + 8);
-            rightColumn = Math.Min(rightColumn, 150);
-            foreach (var r in _rows)
-                if (!string.IsNullOrEmpty(r.Pill))
-                    pillColumn = Math.Max(pillColumn, TextRenderer.MeasureText(r.Pill, Theme.Small).Width + 14 + 16);
-
-            for (int i = 0; i < _rows.Count; i++)
+            int pillColumn = _pillColumn, rightColumn = _rightColumn;
+            for (int i = Offset / RowHeight; i < _rows.Count; i++)
             {
                 int y = i * RowHeight - Offset;
                 if (y + RowHeight < 0) continue;
@@ -140,6 +145,7 @@ namespace MareyaUSBFix.UI
                     using (var b = new SolidBrush(Theme.Surface)) g.FillPath(b, path);
 
                 int x = 12;
+                if (_anyCheckable && !row.Checkable) x += 34; // garder les textes alignés
                 if (row.Checkable)
                 {
                     var box = new RectangleF(x, y + (RowHeight - 20) / 2f, 20, 20);
@@ -168,8 +174,12 @@ namespace MareyaUSBFix.UI
                 TextRenderer.DrawText(g, row.Subtitle, Theme.Small, new Rectangle(x, y + 30, textW, 18), Theme.Muted,
                     TextFormatFlags.PathEllipsis | TextFormatFlags.NoPrefix);
                 if (rightW > 0)
-                    TextRenderer.DrawText(g, row.Right, Theme.Small, new Rectangle(width - rightW - 12, y, rightW, RowHeight), Theme.Muted,
-                        TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                {
+                    string[] lines = row.Right.Split('\n'); // une ou deux lignes
+                    for (int l = 0; l < lines.Length; l++)
+                        TextRenderer.DrawText(g, lines[l], Theme.Small, new Rectangle(width - rightW - 12, lines.Length == 1 ? y : y + 10 + l * 19, rightW, lines.Length == 1 ? RowHeight : 18), Theme.Muted,
+                            TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+                }
 
                 if (i < _rows.Count - 1)
                     using (var p = new Pen(Theme.Border)) g.DrawLine(p, 12, y + RowHeight - 1, width - 12, y + RowHeight - 1);

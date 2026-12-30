@@ -220,6 +220,17 @@ namespace MareyaUSBFix.Core
             if (n.MediaErrors > 0) r.Raise(HealthVerdict.Warning, $"{n.MediaErrors} erreur(s) de données enregistrée(s) par le SSD.");
         }
 
+        /// <summary>Vrai si les deux lecteurs sont sur le même disque physique (deux partitions).</summary>
+        public static bool SamePhysicalDisk(string rootA, string rootB)
+        {
+            try
+            {
+                object a = FindPhysicalDisk(rootA.Substring(0, 2))?["Index"], b = FindPhysicalDisk(rootB.Substring(0, 2))?["Index"];
+                return a != null && b != null && a.Equals(b);
+            }
+            catch (ManagementException) { return false; }
+        }
+
         /// <summary>Nombre de partitions du disque physique qui porte ce lecteur (0 si inconnu).</summary>
         public static int PartitionCount(string driveRoot) =>
             Convert.ToInt32(FindPhysicalDisk(driveRoot.Substring(0, 2))?["Partitions"] ?? 0);

@@ -389,6 +389,97 @@ format fs=$fs quick label=TESTCAP
     Check ($p.ExitCode -eq 0 -or (Select-String -Path $quickLog -Pattern 'NTFS' -Quiet)) "test rapide en $fs : réussi, ou message clair (formater en NTFS / test complet)"
     Check (-not (Test-Path "V:\Mareya Test Capacite")) "test rapide en $fs : rien laissé sur le disque"
 }
+Write-Host "== Récupération de fichiers supprimés par Windows"
+Add-Type -AssemblyName System.Drawing, Microsoft.VisualBasic
+$lib = [IO.Path]::GetFullPath((Join-Path $backing "..\recup-source"))
+New-Item -ItemType Directory $lib -Force | Out-Null
+$rnd = New-Object Random 7
+foreach ($n in 1..3) {   # de vraies photos, toutes différentes
+    $bmp = New-Object Drawing.Bitmap 500, 400
+    foreach ($k in 1..4000) { $bmp.SetPixel($rnd.Next(500), $rnd.Next(400), [Drawing.Color]::FromArgb($rnd.Next(256), $rnd.Next(256), $rnd.Next(256))) }
+    $bmp.Save("$lib\photo$n.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $bmp.Dispose()
+}
+Set-Content "$lib\Comptabilité été.txt" (1..20000 | ForEach-Object { "ligne $_ $($rnd.Next())" })
+Compress-Archive "$lib\*.txt" "$lib\dossier.zip"
+Set-Content "$lib\petit mot.txt" "note courte"
+$wanted = @{}; Get-ChildItem $lib -File | ForEach-Object { $wanted[$_.Name] = (Get-FileHash $_.FullName).Hash }
+function Recover([string]$name, [string[]]$more) {
+    $out = [IO.Path]::GetFullPath((Join-Path $backing "..\recup-$name")); $log = "$out.log"
+    $p = Start-Process $Exe -ArgumentList (@("/recover", "V:\", "`"$out`"", "/log", "`"$log`"") + $more) -Wait -PassThru
+    Get-Content $log | ForEach-Object { Write-Host "    [$name] $_" }
+    Check ($p.ExitCode -eq 0) "[$name] recherche et récupération sans erreur (code $($p.ExitCode))"
+    $got = @{}; Get-ChildItem $out -File -Recurse -ErrorAction SilentlyContinue | ForEach-Object { $got[(Get-FileHash -LiteralPath $_.FullName).Hash] = $_.FullName.Substring($out.Length + 1) }
+    return $got
+}
+function PutFiles([string]$fs) {
+@"
+select vdisk file="$vhd"
+select partition 1
+format fs=$fs quick label=RECUP
+"@ | Set-Content -Encoding ascii $dp
+    diskpart /s $dp | Out-Null
+    Start-Sleep -Seconds 2
+    if ($fs -eq "fat32") { fsutil file createnew "V:\gros.bin" 150000000 | Out-Null }  # pousse les fichiers au-delà de la demi-adresse que Windows efface
+    New-Item -ItemType Directory "V:\Vacances à Boké\Jour 1" -Force | Out-Null
+    Copy-Item "$lib\*" "V:\Vacances à Boké\Jour 1"
+    Set-Content "V:\garder.txt" "fichier toujours présent"
+    Write-VolumeCache V
+    Start-Sleep -Seconds 1
+}
+foreach ($fs in "ntfs", "exfat", "fat32") {
+    PutFiles $fs
+    Remove-Item "V:\Vacances à Boké" -Recurse -Force
+    Write-VolumeCache V
+    $got = Recover $fs @()
+    foreach ($n in $wanted.Keys) { Check ($got.ContainsKey($wanted[$n])) "[$fs] $n récupéré à l'identique" }
+    Check (@($got.Values | Where-Object { $_ -like "Vacances à Boké\Jour 1\*" }).Count -ge 5) "[$fs] dossiers d'origine retrouvés"
+    Check (-not (@($got.Values) -like "*garder*")) "[$fs] les fichiers existants ne sont pas listés"
+}
+PutFiles "ntfs"
+[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile("V:\Vacances à Boké\Jour 1\photo1.jpg", 'OnlyErrorDialogs', 'SendToRecycleBin')
+[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory("V:\Vacances à Boké", 'OnlyErrorDialogs', 'SendToRecycleBin')
+Clear-RecycleBin -DriveLetter V -Force -ErrorAction SilentlyContinue
+Write-VolumeCache V
+$got = Recover "corbeille" @()
+Check ($got[$wanted["photo1.jpg"]] -eq "Vacances à Boké\Jour 1\photo1.jpg") "[corbeille] fichier retrouvé avec son vrai nom ($($got[$wanted['photo1.jpg']]))"
+Check ($got[$wanted["photo2.jpg"]] -eq "Vacances à Boké\Jour 1\photo2.jpg") "[corbeille] contenu d'un dossier jeté retrouvé à sa place ($($got[$wanted['photo2.jpg']]))"
+PutFiles "ntfs"
+@"
+select vdisk file="$vhd"
+select partition 1
+format fs=ntfs quick label=FORMATE
+"@ | Set-Content -Encoding ascii $dp
+diskpart /s $dp | Out-Null
+Start-Sleep -Seconds 2
+$got = Recover "formate" @("/deep")
+foreach ($n in "photo1.jpg", "photo2.jpg", "photo3.jpg", "dossier.zip") { Check ($got.ContainsKey($wanted[$n])) "[disque formaté] $n récupéré à l'identique" }
+$p = Start-Process $Exe -ArgumentList "/recover", "V:\", "V:\ici" -Wait -PassThru
+Check ($p.ExitCode -eq -1 -and -not (Test-Path "V:\ici")) "récupération vers le même disque refusée"
+
+Write-Host "== Sauvegarde vérifiée"
+$bs = [IO.Path]::GetFullPath((Join-Path $backing "..\client\Documents"))
+$deep = "$bs\" + (("dossier au nom assez long pour dépasser la limite " * 1).Trim() + "\") * 6
+[IO.Directory]::CreateDirectory("\\?\$deep") | Out-Null
+[IO.File]::WriteAllText("\\?\${deep}chemin long.txt", "au bout du chemin")
+Copy-Item "$lib\*" $bs
+(Get-Item "$bs\photo1.jpg").LastWriteTime = [datetime]"2020-05-06 07:08:09"
+New-Item -ItemType Junction "$bs\lien" -Target $lib | Out-Null
+Set-Content "$bs\ouvert.txt" "verrouillé"
+$lock = [IO.File]::Open("$bs\ouvert.txt", 'Open', 'ReadWrite', 'None')
+$bl = Join-Path $backing "..\backup.log"
+$p = Start-Process $Exe -ArgumentList "/backup", "`"$bs`"", "V:\", "/log", "`"$bl`"" -Wait -PassThru
+$lock.Close()
+Get-Content $bl | ForEach-Object { Write-Host "    $_" }
+Check ($p.ExitCode -eq 1) "le seul fichier verrouillé est signalé (code $($p.ExitCode))"
+$dst = @(Get-ChildItem "V:\Sauvegarde Mareya" -Directory)
+Check ($dst.Count -eq 1 -and $dst[0].Name -notlike "*en cours*") "sauvegarde terminée, au nom définitif"
+$copy = (Get-ChildItem $dst[0].FullName -Directory | Select-Object -First 1).FullName + "\Documents"
+foreach ($n in $wanted.Keys) { Check ((Get-FileHash -LiteralPath "$copy\$n").Hash -eq $wanted[$n]) "sauvegarde : $n identique" }
+Check ([IO.File]::Exists("\\?\" + $copy + $deep.Substring($bs.Length) + "chemin long.txt")) "sauvegarde : chemins très longs copiés"
+Check ((Get-Item "$copy\photo1.jpg").LastWriteTime -eq [datetime]"2020-05-06 07:08:09") "sauvegarde : dates conservées"
+Check (-not (Test-Path "$copy\lien")) "sauvegarde : les liens ne sont pas suivis"
+Check (Select-String -Path "$($dst[0].FullName)\Rapport de sauvegarde.txt" -Pattern 'ouvert.txt' -Quiet) "sauvegarde : le rapport nomme le fichier non copié"
+
 @"
 select vdisk file="$vhd"
 detach vdisk
@@ -456,6 +547,48 @@ Check ($tray.Count -eq 1) "nouvelle protection en marche, une seule fois ($($tra
 $p = Start-Process $Exe -ArgumentList "/protection-refresh", "/log", "`"$prLog`"" -PassThru
 Check ($p.WaitForExit(60000)) "mise à jour de la protection terminée"
 Check ((Get-Item $installed).VersionInfo.FileVersion -like "99.0.0*") "une version plus ancienne ne remplace pas la récente"
+
+Write-Host "== Mise à jour en un clic"
+$upDir = Join-Path $backing "..\maj"; New-Item -ItemType Directory $upDir -Force | Out-Null
+$mine = [IO.Path]::GetFullPath("$upDir\Outil client (1).exe"); Copy-Item $Exe $mine -Force
+$before = (Get-Item $mine).VersionInfo.FileVersion; $sha = (Get-FileHash $newExe).Hash
+$p = Start-Process $mine -ArgumentList "/apply-update", "`"$newExe`"", ("0" * 64) -Wait -PassThru
+Check ($p.ExitCode -eq -1 -and (Get-Item $mine).VersionInfo.FileVersion -eq $before) "fichier modifié : mise à jour refusée, version actuelle intacte"
+$p = Start-Process $mine -ArgumentList "/apply-update", "`"$newExe`"", $sha -Wait -PassThru
+Check ($p.ExitCode -eq 0 -and (Get-Item $mine).VersionInfo.FileVersion -like "99.0.0*") "bonne empreinte : programme remplacé, même nom et même dossier"
+Check (-not (Test-Path "$mine.nouveau")) "aucun fichier provisoire laissé"
+$json = '{"tag_name":"v9.8.7","assets":[{"name":"MareyaUSBFix.exe","digest":"sha256:' + ("ab" * 32) + '","browser_download_url":"https://github.com/mareya-group/mareya-usb-fix/releases/download/v9.8.7/MareyaUSBFix.exe"}]}'
+$jf = [IO.Path]::GetFullPath("$upDir\r.json"); Set-Content $jf $json
+$p = Start-Process $Exe -ArgumentList "/parse-release", "`"$jf`"" -Wait -PassThru
+Check ($p.ExitCode -eq 0) "réponse de GitHub comprise"
+Set-Content $jf $json.Replace("mareya-group/mareya-usb-fix/releases", "quelqu-un/autre/releases")
+$p = Start-Process $Exe -ArgumentList "/parse-release", "`"$jf`"" -Wait -PassThru
+Check ($p.ExitCode -eq 1) "téléchargement depuis une autre adresse refusé"
+
+Write-Host "== Nettoyage"
+$cl = Join-Path $backing "..\cleanup.log"
+$p = Start-Process $Exe -ArgumentList "/cleanup", "/log", "`"$cl`"" -Wait -PassThru
+Get-Content $cl | ForEach-Object { Write-Host "    $_" }
+$tmp = Join-Path $env:LOCALAPPDATA "Temp"; $docs = [IO.Path]::GetFullPath((Join-Path $backing "..\docs-client"))
+New-Item -ItemType Directory $docs, "$tmp\mareya-vieux" -Force | Out-Null
+foreach ($f in "$tmp\mareya-vieux\a.tmp", "$tmp\mareya-neuf.tmp", "$docs\contrat.txt") { Set-Content $f "x" }
+foreach ($f in "$tmp\mareya-vieux\a.tmp", "$docs\contrat.txt") { $i = Get-Item $f; $i.CreationTime = $i.LastWriteTime = (Get-Date).AddDays(-5) }
+New-Item -ItemType Junction "$tmp\mareya-lien" -Target $docs | Out-Null
+$p = Start-Process $Exe -ArgumentList "/cleanup-run", "temp", "/log", "`"$cl`"" -Wait -PassThru
+Get-Content $cl | ForEach-Object { Write-Host "    $_" }
+Check ($p.ExitCode -eq 0 -and -not (Test-Path "$tmp\mareya-vieux\a.tmp")) "vieux fichier temporaire supprimé"
+Check (Test-Path "$tmp\mareya-neuf.tmp") "fichier temporaire récent conservé"
+Check (Test-Path "$docs\contrat.txt") "document visé par un lien jamais supprimé"
+$rk = "HKCU:\Software\Microsoft\Windows\CurrentVersion"
+New-ItemProperty "$rk\Run" -Name "MareyaTestDemarrage" -Value "notepad.exe" -Force | Out-Null
+$p = Start-Process $Exe -ArgumentList "/startup-off", "MareyaTestDemarrage" -Wait -PassThru
+$flag = (Get-ItemProperty "$rk\Explorer\StartupApproved\Run" -Name "MareyaTestDemarrage" -ErrorAction SilentlyContinue).MareyaTestDemarrage
+Check ($p.ExitCode -eq 0 -and $flag.Length -eq 12 -and $flag[0] -eq 3) "programme désactivé au démarrage, comme le Gestionnaire des tâches"
+Check ((Get-ItemProperty "$rk\Run").MareyaTestDemarrage -eq "notepad.exe") "désactiver ne supprime rien"
+$p = Start-Process $Exe -ArgumentList "/startup-on", "MareyaTestDemarrage" -Wait -PassThru
+Check ((Get-ItemProperty "$rk\Explorer\StartupApproved\Run").MareyaTestDemarrage[0] -eq 2) "programme réactivé"
+Remove-ItemProperty "$rk\Run", "$rk\Explorer\StartupApproved\Run" -Name "MareyaTestDemarrage" -ErrorAction SilentlyContinue
+
 schtasks /Delete /TN "Mareya USB Fix" /F | Out-Null
 $tray | Stop-Process -Force -ErrorAction SilentlyContinue
 

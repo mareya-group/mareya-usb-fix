@@ -107,7 +107,7 @@ namespace MareyaUSBFix.Core
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool CloseHandle(IntPtr handle);
 
-        private static void EnablePrivilege(string name)
+        internal static void EnablePrivilege(string name)
         {
             if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out IntPtr token))
                 throw new Win32Exception(Marshal.GetLastWin32Error());

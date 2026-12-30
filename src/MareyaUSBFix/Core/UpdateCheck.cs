@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Net;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace MareyaUSBFix.Core
@@ -11,8 +10,8 @@ namespace MareyaUSBFix.Core
     {
         public const string ApiUrl = "https://api.github.com/repos/mareya-group/mareya-usb-fix/releases/latest";
 
-        /// <summary>Numéro de la dernière version publiée, ou null (pas d'Internet, erreur…).</summary>
-        public static Task<string> LatestAsync() => Task.Run(() =>
+        /// <summary>Dernière version publiée, ou null (pas d'Internet, erreur…).</summary>
+        public static Task<ReleaseInfo> LatestAsync() => Task.Run<ReleaseInfo>(() =>
         {
             try
             {
@@ -23,10 +22,7 @@ namespace MareyaUSBFix.Core
                 req.Timeout = 8000; req.ReadWriteTimeout = 8000;
                 using (var resp = req.GetResponse())
                 using (var r = new StreamReader(resp.GetResponseStream()))
-                {
-                    var m = Regex.Match(r.ReadToEnd(), "\"tag_name\"\\s*:\\s*\"v?([0-9][0-9.]*)\"");
-                    return m.Success ? m.Groups[1].Value : null;
-                }
+                    return Updater.Parse(r.ReadToEnd());
             }
             catch { return null; }
         });
