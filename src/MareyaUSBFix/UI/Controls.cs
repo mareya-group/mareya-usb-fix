@@ -113,7 +113,7 @@ namespace MareyaUSBFix.UI
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var bg = new SolidBrush(Parent?.BackColor ?? Theme.Background)) g.FillRectangle(bg, ClientRectangle);
+            g.Clear(Parent?.BackColor ?? Theme.Background); // pas FillRectangle : avec le lissage, le premier pixel resterait sombre
             var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
             using (var path = Theme.Rounded(r, 12))
             using (var b = new SolidBrush(BackColor))
@@ -154,7 +154,7 @@ namespace MareyaUSBFix.UI
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var bg = new SolidBrush(Parent?.BackColor ?? Theme.Background)) g.FillRectangle(bg, ClientRectangle);
+            g.Clear(Parent?.BackColor ?? Theme.Background);
 
             Color back, accent; string icon;
             switch (_kind)
@@ -271,7 +271,7 @@ namespace MareyaUSBFix.UI
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var bg = new SolidBrush(Theme.Navy)) g.FillRectangle(bg, ClientRectangle);
+            g.Clear(Theme.Navy);
             if (_selected || _hover)
             {
                 var r = new RectangleF(10, 3, Width - 20, Height - 6);
@@ -332,7 +332,7 @@ namespace MareyaUSBFix.UI
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var bg = new SolidBrush(Parent?.BackColor ?? Theme.Background)) g.FillRectangle(bg, ClientRectangle);
+            g.Clear(Parent?.BackColor ?? Theme.Background);
 
             var r = new RectangleF(1, 1, Width - 3, Height - 3);
             using (var path = Theme.Rounded(r, 12))
@@ -412,7 +412,7 @@ namespace MareyaUSBFix.UI
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var bg = new SolidBrush(Parent?.BackColor ?? Theme.Background)) g.FillRectangle(bg, ClientRectangle);
+            g.Clear(Parent?.BackColor ?? Theme.Background);
             var track = new RectangleF(0, 0, Width - 1, Height - 1);
             using (var path = Theme.Rounded(track, Height / 2f)) using (var b = new SolidBrush(Color.FromArgb(0xDD, 0xE3, 0xEC))) g.FillPath(b, path);
             RectangleF fill;
@@ -461,7 +461,7 @@ namespace MareyaUSBFix.UI
         {
             var g = e.Graphics;
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using (var bg = new SolidBrush(Parent?.BackColor ?? Color.White)) g.FillRectangle(bg, ClientRectangle);
+            g.Clear(Parent?.BackColor ?? Color.White);
 
             const float thickness = 12;
             float size = Math.Min(Width, Height) - thickness - 2;

@@ -36,7 +36,7 @@ namespace MareyaUSBFix.UI
             _kind.Items.AddRange(new object[] { "Tous les types", "Photos", "Documents", "Vidéos", "Musique", "Archives", "Programmes", "Autres" });
             _kind.SelectedIndex = 0;
 
-            var tools = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            var tools = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Size = new Size(0, 0), WrapContents = false, BackColor = Color.White, Anchor = AnchorStyles.Top | AnchorStyles.Right };
             _all.Margin = new Padding(0, 5, 14, 0);
             tools.Controls.AddRange(new Control[] { _all, _kind, new Label { Text = "Nom :", AutoSize = true, Font = Theme.Body, BackColor = Color.White, Margin = new Padding(12, 6, 4, 0) }, _filter });
             Content.Controls.Add(tools);

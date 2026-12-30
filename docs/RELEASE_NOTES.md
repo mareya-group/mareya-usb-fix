@@ -2,6 +2,10 @@
 
 Supprime le virus « raccourci » des clés USB et disques durs, et récupère vos fichiers cachés.
 
+### 1.13.1
+
+- Affichage : plus de traits noirs au bord des cadres, liste de la Récupération entièrement visible, icône du disque de Windows.
+
 ### Nouveautés de la 1.13 : chaque page revue
 
 - **Fiche PC** : le PC est-il compatible avec Windows 11 ?

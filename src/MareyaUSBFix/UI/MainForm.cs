@@ -584,8 +584,12 @@ namespace MareyaUSBFix.UI
                     else problems.Add("recherche non lancée");
                     await Wait(scanning, "recuperation-approfondie");
                     if (form._drivesChanged) problems.Add("liste des disques non relue après le travail");
-                    form.ShowPage(AboutIndex);
-                    await Wait(System.Threading.Tasks.Task.Delay(300), "a-propos");
+                    foreach (var (index, name) in new[] { (RepairIndex, "reparation"), (DiagnosticIndex, "diagnostic"), (WipeIndex, "effacement"), (BatteryIndex, "batterie"), (PcIndex, "fiche-pc"), (RegistryIndex, "registre"), (AboutIndex, "a-propos") })
+                    {
+                        form.ShowPage(index);
+                        for (int k = 0; k < 300 && (form._pc.Busy || form._battery.Busy); k++) await System.Threading.Tasks.Task.Delay(100);
+                        await Wait(System.Threading.Tasks.Task.Delay(300), name);
+                    }
                     form.ShowPage(QuarantineIndex);
                     await Wait(System.Threading.Tasks.Task.Delay(300), "quarantaine");
                     form.ShowPage(CleanupIndex);

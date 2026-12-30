@@ -73,7 +73,7 @@ namespace MareyaUSBFix.UI
             public const string Undo = "";
             public const string Folder = "";
             public const string Link = "";
-            public const string Windows = "";
+            public const string Windows = "\uE7F8";
         }
 
         /// <summary>Pastille de couleur (s'affiche partout, contrairement aux émojis).</summary>

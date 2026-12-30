@@ -82,8 +82,8 @@ namespace MareyaUSBFix.UI
                     g.Clear(Page);
 
                     // En-tête
-                    using (var b = new SolidBrush(Navy)) g.FillRectangle(b, 0, 0, W, 210);
-                    using (var b = new SolidBrush(Sky)) g.FillRectangle(b, 0, 210, W, 8);
+                    using (var b = new SolidBrush(Navy)) g.FillRectangle(b, -1, -1, W + 2, 211);
+                    using (var b = new SolidBrush(Sky)) g.FillRectangle(b, -1, 210, W + 2, 8);
                     try { using (var ico = new Icon(Theme.AppIcon, 128, 128)) g.DrawIcon(ico, new Rectangle(P, 44, 76, 76)); } catch { }
                     g.DrawString(ShopName, fShop, Brushes.White, P + 96, 48);
                     using (var b = new SolidBrush(Color.FromArgb(0xAF, 0xC0, 0xD8))) g.DrawString(ShopLine, fSmall, b, P + 96, 86);

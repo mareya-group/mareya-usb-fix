@@ -213,7 +213,7 @@ namespace MareyaUSBFix.UI
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var bg = new SolidBrush(Parent?.BackColor ?? Color.White)) g.FillRectangle(bg, ClientRectangle);
+            g.Clear(Parent?.BackColor ?? Color.White);
             using (var path = Theme.Rounded(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 10))
             {
                 using (var b = new SolidBrush(Theme.Surface)) g.FillPath(b, path);
