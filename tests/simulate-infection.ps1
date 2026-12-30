@@ -444,14 +444,17 @@ $old = Start-Process $installed -ArgumentList "/tray" -PassThru
 Start-Sleep -Seconds 4
 Check (-not $old.HasExited) "(préparation) ancienne protection en marche"
 $prLog = Join-Path $backing "..\protection.log"
-$p = Start-Process $newExe -ArgumentList "/protection-refresh", "/log", "`"$prLog`"" -Wait -PassThru
+# (sans -Wait : PowerShell attendrait aussi la protection relancée, qui reste ouverte)
+$p = Start-Process $newExe -ArgumentList "/protection-refresh", "/log", "`"$prLog`"" -PassThru
+Check ($p.WaitForExit(60000)) "mise à jour de la protection terminée"
 Get-Content $prLog | ForEach-Object { Write-Host "    $_" }
 Start-Sleep -Seconds 3
 Check ((Get-Item $installed).VersionInfo.FileVersion -like "99.0.0*") "copie installée remplacée par la version récente"
 Check ($old.HasExited) "ancienne protection arrêtée"
 $tray = @(Get-Process MareyaUSBFix -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed })
 Check ($tray.Count -eq 1) "nouvelle protection en marche, une seule fois ($($tray.Count))"
-$p = Start-Process $Exe -ArgumentList "/protection-refresh", "/log", "`"$prLog`"" -Wait -PassThru
+$p = Start-Process $Exe -ArgumentList "/protection-refresh", "/log", "`"$prLog`"" -PassThru
+Check ($p.WaitForExit(60000)) "mise à jour de la protection terminée"
 Check ((Get-Item $installed).VersionInfo.FileVersion -like "99.0.0*") "une version plus ancienne ne remplace pas la récente"
 schtasks /Delete /TN "Mareya USB Fix" /F | Out-Null
 $tray | Stop-Process -Force -ErrorAction SilentlyContinue
