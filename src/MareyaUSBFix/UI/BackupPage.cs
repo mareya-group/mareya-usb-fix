@@ -90,7 +90,7 @@ namespace MareyaUSBFix.UI
             if (Busy) _open.Visible = false;
         }
 
-        private async Task RunAsync()
+        internal async Task RunAsync()
         {
             var d = _drive; var chosen = Chosen();
             if (d == null || Busy || chosen.Count == 0) return;
@@ -123,6 +123,18 @@ namespace MareyaUSBFix.UI
                 Banner.Set(BannerKind.Danger, "Sauvegarde impossible", ex.Message);
             }
             finally { SetBusy(false); _open.Visible = _last != null; Status.Text = ""; }
+        }
+
+        internal BackupResult LastResult => _last;
+
+        /// <summary>Test : ne garder que le plus petit dossier. Retourne son chemin.</summary>
+        internal string KeepSmallest()
+        {
+            var keep = _sources.Where(Usable).OrderBy(s => s.Bytes).FirstOrDefault();
+            _unchecked.Clear();
+            foreach (var s in _sources.Where(s => s != keep)) _unchecked.Add(s.Path);
+            ShowSources();
+            return keep?.Path;
         }
 
         internal void LoadDemo()

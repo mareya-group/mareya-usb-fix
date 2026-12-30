@@ -13,7 +13,7 @@ namespace MareyaUSBFix.UI
     /// <summary>Page « Récupération » : retrouve les fichiers supprimés d'une clé ou d'un disque.</summary>
     public sealed class RecoveryPage : ToolPage
     {
-        internal const string RecoveryIcon = "\uE81C";
+        internal const string RecoveryIcon = "\uE777";
         private const int MaxShown = 20000;
 
         private readonly ModernButton _quick = new ModernButton("Rechercher", ButtonKind.Primary, Theme.Icons.Search);
@@ -111,7 +111,7 @@ namespace MareyaUSBFix.UI
             _all.Enabled = _kind.Enabled = _filter.Enabled = !Busy && _files.Count > 0;
         }
 
-        private async Task ScanAsync(bool deep)
+        internal async Task ScanAsync(bool deep)
         {
             var d = _drive;
             if (d == null || Busy) return;
@@ -158,8 +158,7 @@ namespace MareyaUSBFix.UI
         private async Task SaveAsync()
         {
             var d = _drive;
-            var chosen = _files.Where(f => f.Checked).Select(f => f.File).ToList();
-            if (d == null || Busy || chosen.Count == 0) return;
+            if (d == null || Busy || !_files.Any(f => f.Checked)) return;
             string folder;
             using (var dlg = new FolderBrowserDialog { Description = $"Où enregistrer les fichiers ? Choisissez un AUTRE disque que {d.Letter}, sinon vous écraseriez les fichiers à récupérer.", ShowNewFolderButton = true })
             {
@@ -171,6 +170,16 @@ namespace MareyaUSBFix.UI
                 MessageBox.Show(FindForm(), $"Choisissez un autre disque que {d.Letter} : enregistrer sur le même disque détruirait les fichiers à récupérer.", "Récupération", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
+            if (await SaveToAsync(folder)) System.Diagnostics.Process.Start("explorer.exe", "\"" + _savedTo + "\"");
+        }
+
+        private string _savedTo;
+
+        /// <summary>Enregistre les fichiers cochés dans un sous-dossier daté de « folder ». Vrai si des fichiers ont été enregistrés.</summary>
+        internal async Task<bool> SaveToAsync(string folder)
+        {
+            var d = _drive;
+            var chosen = _files.Where(f => f.Checked).Select(f => f.File).ToList();
             long needed = chosen.Sum(f => f.Size);
             try
             {
@@ -178,12 +187,12 @@ namespace MareyaUSBFix.UI
                 if (free < needed)
                 {
                     MessageBox.Show(FindForm(), $"Pas assez de place : il faut {Size(needed)}, il reste {Size(free)}.", "Récupération", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
+                    return false;
                 }
             }
             catch (ArgumentException) { /* dossier réseau : place inconnue */ }
 
-            folder = Path.Combine(folder, $"Récupération Mareya {DateTime.Now:yyyy-MM-dd HH-mm}");
+            _savedTo = folder = Path.Combine(folder, $"Récupération Mareya {DateTime.Now:yyyy-MM-dd HH-mm-ss}");
             SetBusy(true);
             Banner.Set(BannerKind.Info, "Récupération en cours…", "Ne débranchez aucun des deux disques.");
             var progress = new Progress<RecoveryProgress>(p =>
@@ -211,14 +220,18 @@ namespace MareyaUSBFix.UI
                 }.Where(x => x != null));
                 Banner.Set(r.Cancelled || r.Failed > 0 || r.Saved == 0 ? BannerKind.Warning : BannerKind.Success, $"{Plural(r.Saved, "fichier")} récupéré{(r.Saved > 1 ? "s" : "")}{(r.Cancelled ? " (arrêté)" : "")}", detail);
                 WorkshopLog.Add("Récupération", $"{d.Kind} {d.Letter} « {d.Name} »", $"{r.Saved} fichier(s) récupéré(s), {Size(r.Bytes)}");
-                System.Diagnostics.Process.Start("explorer.exe", "\"" + folder + "\"");
+                return r.Saved + r.Doubtful > 0;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception)
             {
                 Banner.Set(BannerKind.Danger, "Récupération interrompue", ex.Message);
+                return false;
             }
             finally { SetBusy(false); ShowFiles(); }
         }
+
+        internal int FoundCount => _files.Count;
+        internal void CheckAll() { foreach (var f in _files) f.Checked = true; ShowFiles(); }
 
         internal void LoadDemo()
         {

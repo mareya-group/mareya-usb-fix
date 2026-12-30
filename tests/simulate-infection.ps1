@@ -436,6 +436,18 @@ foreach ($fs in "ntfs", "exfat", "fat32") {
     Check (-not (@($got.Values) -like "*garder*")) "[$fs] les fichiers existants ne sont pas listés"
 }
 PutFiles "ntfs"
+Remove-Item "V:\Vacances à Boké" -Recurse -Force
+Write-VolumeCache V
+$ui = Join-Path $env:RUNNER_TEMP "reel"; $uiLog = [IO.Path]::GetFullPath((Join-Path $backing "..\ui.log"))
+# un petit dossier personnel à sauvegarder, au cas où le compte de test serait vide
+New-Item -ItemType Directory "$env:USERPROFILE\Music" -Force | Out-Null; Set-Content "$env:USERPROFILE\Music\mareya-test.txt" "chanson"
+$p = Start-Process $Exe -ArgumentList "/ui-test", "V:\", "`"$ui`"", "/log", "`"$uiLog`"" -PassThru
+if (-not $p.WaitForExit(240000)) { $p.Kill(); Check $false "[fenêtre] essai terminé à temps" }
+Get-Content $uiLog -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    [fenêtre] $_" }
+Check ($p.ExitCode -eq 0) "[fenêtre] récupération, sauvegarde et nettoyage depuis les vraies pages (problèmes : $($p.ExitCode))"
+Check (@(Get-ChildItem $ui -Recurse -Filter "photo1.jpg" -ErrorAction SilentlyContinue).Count -eq 1) "[fenêtre] photo récupérée dans le dossier choisi"
+Remove-Item "$env:USERPROFILE\Music\mareya-test.txt" -Force
+PutFiles "ntfs"
 [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile("V:\Vacances à Boké\Jour 1\photo1.jpg", 'OnlyErrorDialogs', 'SendToRecycleBin')
 [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory("V:\Vacances à Boké", 'OnlyErrorDialogs', 'SendToRecycleBin')
 Clear-RecycleBin -DriveLetter V -Force -ErrorAction SilentlyContinue
@@ -557,6 +569,11 @@ Check ($p.ExitCode -eq -1 -and (Get-Item $mine).VersionInfo.FileVersion -eq $bef
 $p = Start-Process $mine -ArgumentList "/apply-update", "`"$newExe`"", $sha -Wait -PassThru
 Check ($p.ExitCode -eq 0 -and (Get-Item $mine).VersionInfo.FileVersion -like "99.0.0*") "bonne empreinte : programme remplacé, même nom et même dossier"
 Check (-not (Test-Path "$mine.nouveau")) "aucun fichier provisoire laissé"
+Copy-Item $Exe $mine -Force; $ul = [IO.Path]::GetFullPath("$upDir\now.log")
+$p = Start-Process $mine -ArgumentList "/update-now", "/log", "`"$ul`"" -Wait -PassThru
+Get-Content $ul | ForEach-Object { Write-Host "    $_" }
+if ($p.ExitCode -eq 2) { Write-Host "  (GitHub n'a pas répondu : vraie mise à jour non testée)" }
+else { Check ($p.ExitCode -eq 0 -and (Get-Item $mine).VersionInfo.FileVersion -notlike "0.0.0*") "vraie mise à jour depuis GitHub (version $((Get-Item $mine).VersionInfo.FileVersion))" }
 $json = '{"tag_name":"v9.8.7","assets":[{"name":"MareyaUSBFix.exe","digest":"sha256:' + ("ab" * 32) + '","browser_download_url":"https://github.com/mareya-group/mareya-usb-fix/releases/download/v9.8.7/MareyaUSBFix.exe"}]}'
 $jf = [IO.Path]::GetFullPath("$upDir\r.json"); Set-Content $jf $json
 $p = Start-Process $Exe -ArgumentList "/parse-release", "`"$jf`"" -Wait -PassThru

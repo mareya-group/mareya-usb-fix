@@ -39,6 +39,7 @@ jobs:
         run: |
           $p = Start-Process src/MareyaUSBFix/bin/Release/net48/MareyaUSBFix.exe -ArgumentList "/capture", "$env:RUNNER_TEMP\captures" -Wait -PassThru
           Get-ChildItem "$env:RUNNER_TEMP\captures" | ForEach-Object { Write-Host "$($_.Name) $($_.Length) octets" }
+          Copy-Item "$env:RUNNER_TEMP\reel\*.png" "$env:RUNNER_TEMP\captures" -ErrorAction SilentlyContinue
           Set-Location "$env:RUNNER_TEMP\captures"
           git init -q
           git config user.name "github-actions"

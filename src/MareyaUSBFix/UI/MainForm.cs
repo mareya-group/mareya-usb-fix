@@ -442,17 +442,73 @@ namespace MareyaUSBFix.UI
         }
 
         /// <summary>Capture d'écran de la fenêtre (mode démonstration, pour la documentation et les tests visuels).</summary>
+        /// <summary>Essai de la vraie fenêtre avec de vraies données (tests automatiques). Retourne les problèmes rencontrés.</summary>
+        internal static List<string> LiveTest(string drive, string folder, Action<string> log)
+        {
+            var problems = new List<string>();
+            Application.ThreadException += (s, e) => { problems.Add("exception : " + e.Exception); };
+            Directory.CreateDirectory(folder);
+            using (var form = new MainForm(demo: false) { StartPosition = FormStartPosition.Manual, Location = new Point(0, 0) })
+            {
+                void Wait(System.Threading.Tasks.Task t, string what)
+                {
+                    var w = Stopwatch.StartNew();
+                    while (!t.IsCompleted && w.Elapsed.TotalSeconds < 60) { Application.DoEvents(); System.Threading.Thread.Sleep(20); }
+                    if (!t.IsCompleted) problems.Add(what + " : pas terminé en 60 s");
+                    else if (t.IsFaulted) problems.Add(what + " : " + t.Exception.InnerException);
+                    for (int k = 0; k < 10; k++) { Application.DoEvents(); System.Threading.Thread.Sleep(20); }
+                    using (var bmp = new Bitmap(form.Width, form.Height))
+                    {
+                        form.DrawToBitmap(bmp, new Rectangle(0, 0, form.Width, form.Height));
+                        bmp.Save(Path.Combine(folder, "reel-" + what + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    log($"{what} : {w.Elapsed.TotalSeconds:0.0} s");
+                }
+                form.Show();
+                Wait(System.Threading.Tasks.Task.Delay(2500), "ouverture"); // laisse la liste des lecteurs se remplir
+                form.SelectDrive(drive, force: true);
+                if (!string.Equals(form._selected?.Root, drive, StringComparison.OrdinalIgnoreCase)) problems.Add("lecteur non proposé : " + drive);
+
+                form.ShowPage(RecoveryIndex);
+                Wait(form._recovery.ScanAsync(false), "recuperation");
+                log($"{form._recovery.FoundCount} fichier(s) retrouvé(s)");
+                if (form._recovery.FoundCount == 0) problems.Add("aucun fichier retrouvé");
+                form._recovery.CheckAll();
+                var save = form._recovery.SaveToAsync(folder);
+                Wait(save, "recuperation-copie");
+                if (!save.IsCompleted || save.IsFaulted || !save.Result) problems.Add("récupération non enregistrée");
+
+                form.ShowPage(BackupIndex);
+                Wait(form._backup.ReloadAsync(), "sauvegarde");
+                log("dossier sauvegardé : " + form._backup.KeepSmallest());
+                Wait(form._backup.RunAsync(), "sauvegarde-copie");
+                if (form._backup.LastResult?.Success != true) problems.Add("sauvegarde non réussie : " + string.Join(" / ", form._backup.LastResult?.Errors ?? new List<string> { "non lancée" }));
+
+                form.ShowPage(CleanupIndex);
+                while (form._cleanup.Busy) Application.DoEvents();
+                Wait(form._cleanup.ReloadAsync(), "nettoyage");
+                if (form._cleanup.RowCount != 5) problems.Add("nettoyage : liste incomplète");
+                Wait(form._cleanup.ShowStartupAsync(), "demarrage");
+                if (form._cleanup.RowCount == 0) problems.Add("démarrage : liste vide");
+                form.Close();
+            }
+            if (DiskHealth.SamePhysicalDisk(@"C:\", drive)) problems.Add("disques différents pris pour un seul");
+            if (!DiskHealth.SamePhysicalDisk(@"C:\", @"C:\")) problems.Add("même disque non reconnu");
+            return problems;
+        }
+
         internal static void CaptureScreens(string folder)
         {
             Directory.CreateDirectory(folder);
             using (var form = new MainForm(demo: true) { StartPosition = FormStartPosition.Manual, Location = new Point(0, 0), ShowInTaskbar = false })
             {
                 form.Show();
-string[] names = { "01-reparation", "02-recuperation", "03-sauvegarde", "04-diagnostic", "05-effacement", "06-nettoyage", "07-batterie", "08-fiche-pc", "09-registre", "10-quarantaine", "11-a-propos" };
+                string[] names = { "01-reparation", "02-recuperation", "03-sauvegarde", "04-diagnostic", "05-effacement", "06-nettoyage", "07-batterie", "08-fiche-pc", "09-registre", "10-quarantaine", "11-a-propos" };
                 for (int i = 0; i < names.Length; i++)
                 {
                     form.ShowPage(i);
                     if (i == DiagnosticIndex) form.SelectDrive(@"C:\", force: false);
+                    if (i == BackupIndex) { form.SelectDrive(@"F:\", force: false); form._backup.LoadDemo(); }
                     for (int k = 0; k < 10; k++) { Application.DoEvents(); System.Threading.Thread.Sleep(30); }
                     if (i == DiagnosticIndex) form._diagnostic.LoadDemo();
                     for (int k = 0; k < 10; k++) { Application.DoEvents(); System.Threading.Thread.Sleep(30); }

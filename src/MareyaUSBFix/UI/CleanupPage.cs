@@ -132,6 +132,9 @@ namespace MareyaUSBFix.UI
             await ReloadAsync(keepBanner: true);
         }
 
+        internal Task ShowStartupAsync() { _showStartup = true; return ReloadAsync(); }
+        internal int RowCount => List.Rows.Count;
+
         internal void LoadDemo()
         {
             CleanupItem I(string t, string d, bool r, long b, int n) => new CleanupItem { Title = t, Detail = d, Recommended = r, Bytes = b, Files = n };

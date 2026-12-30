@@ -14,7 +14,7 @@ namespace MareyaUSBFix
         [DllImport("kernel32.dll")]
         private static extern bool AttachConsole(int processId);
 
-        private static readonly string[] ToolCommands = { "/recover", "/backup", "/cleanup", "/cleanup-run", "/startup", "/startup-off", "/startup-on", "/apply-update", "/parse-release" };
+        private static readonly string[] ToolCommands = { "/recover", "/backup", "/cleanup", "/cleanup-run", "/startup", "/startup-off", "/startup-on", "/apply-update", "/parse-release", "/update-now", "/ui-test" };
 
         [STAThread]
         private static int Main(string[] args)
@@ -103,12 +103,26 @@ namespace MareyaUSBFix
                     return 0;
                 case "/startup-off":
                 case "/startup-on":
-                    var p = StartupPrograms.List().First(i => i.Name == A(1));
-                    StartupPrograms.SetEnabled(p, args[at].EndsWith("on", StringComparison.OrdinalIgnoreCase));
+                    var program = StartupPrograms.List().First(i => i.Name == A(1));
+                    StartupPrograms.SetEnabled(program, args[at].EndsWith("on", StringComparison.OrdinalIgnoreCase));
                     return 0;
                 case "/apply-update":
                     log("Installé : " + Updater.Install(A(1), A(2), null));
                     return 0;
+                case "/update-now":
+                    var latest = UpdateCheck.LatestAsync().Result;
+                    if (latest == null) { log("GitHub ne répond pas"); return 2; }
+                    string downloaded = Updater.Download(latest, null);
+                    try { log($"Version {latest.Version} installée : " + Updater.Install(downloaded, latest.Sha256, latest.Version)); }
+                    finally { File.Delete(downloaded); }
+                    return 0;
+                case "/ui-test":
+                    Application.EnableVisualStyles();
+                    Application.SetCompatibleTextRenderingDefault(false);
+                    Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+                    var problems = MainForm.LiveTest(A(1), Path.GetFullPath(A(2)), log);
+                    foreach (string p in problems) log("PROBLÈME : " + p);
+                    return problems.Count;
                 case "/parse-release":
                     var info = Updater.Parse(File.ReadAllText(A(1)));
                     log($"version {info?.Version} | installable {info?.CanInstall} | {info?.Url} | {info?.Sha256}");
