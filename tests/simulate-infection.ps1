@@ -385,7 +385,7 @@ Check (Select-String -Path $quickLog -Pattern 'AUTHENTIQUE \(test rapide\)' -Qui
 Check (Select-String -Path $quickLog -Pattern 'blocs témoins' -Quiet) "test rapide : blocs témoins répartis"
 Check (-not (Test-Path "V:\Mareya Test Capacite")) "test rapide : fichier de test supprimé"
 Check ((Get-FileHash "V:\mon-document.txt").Hash -eq $hash) "test rapide : fichier personnel intact"
-fsutil file createnew "V:\occupe.bin" 130000000 | Out-Null
+fsutil file createnew "V:\occupe.bin" 110000000 | Out-Null
 $p = Start-Process $Exe -ArgumentList "/captest", "V:\", "/quick", "/log", "`"$quickLog`"" -Wait -PassThru
 Get-Content $quickLog | Select-String "test rapide" | ForEach-Object { Write-Host "    $_" }
 Check ($p.ExitCode -eq 0 -and (Select-String -Path $quickLog -Pattern 'AUCUNE ERREUR sur' -Quiet) -and -not (Select-String -Path $quickLog -Pattern 'AUTHENTIQUE' -CaseSensitive -Quiet)) "disque à moitié plein : pas de verdict « AUTHENTIQUE » abusif"
