@@ -434,6 +434,10 @@ foreach ($fs in "ntfs", "exfat", "fat32") {
     foreach ($n in $wanted.Keys) { Check ($got.ContainsKey($wanted[$n])) "[$fs] $n récupéré à l'identique" }
     Check (@($got.Values | Where-Object { $_ -like "Vacances à Boké\Jour 1\*" }).Count -ge 5) "[$fs] dossiers d'origine retrouvés"
     Check (-not (@($got.Values) -like "*garder*")) "[$fs] les fichiers existants ne sont pas listés"
+    # la clé du technicien : le logiciel se met à jour alors qu'il tourne depuis elle
+    Copy-Item $Exe "V:\MareyaUSBFix.exe" -Force
+    $p = Start-Process "V:\MareyaUSBFix.exe" -ArgumentList "/apply-update", "`"$([IO.Path]::GetFullPath($Exe))`"", (Get-FileHash $Exe).Hash -Wait -PassThru
+    Check ($p.ExitCode -eq 0 -and (Get-FileHash "V:\MareyaUSBFix.exe").Hash -eq (Get-FileHash $Exe).Hash -and (Test-Path "V:\MareyaUSBFix.exe.ancien")) "[$fs] mise à jour depuis une clé (code $($p.ExitCode))"
 }
 PutFiles "ntfs"
 Remove-Item "V:\Vacances à Boké" -Recurse -Force
