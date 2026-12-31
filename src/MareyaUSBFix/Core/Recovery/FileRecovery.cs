@@ -28,24 +28,25 @@ namespace MareyaUSBFix.Core.Recovery
         public static RecoveryScan Scan(IVolumeReader volume, bool deep, IProgress<RecoveryProgress> progress, CancellationToken token, Action<string> log = null, bool everything = false)
         {
             log = log ?? (_ => { });
-            var scan = new RecoveryScan { Everything = everything };
             var boot = new byte[4096];
             volume.Read(0, boot, 0, boot.Length);
-            if (!Known(boot))
+            RecoveryScan scan;
+            if (Known(boot)) scan = ReadTables(volume, boot, everything, progress, token, log);
+            else
             {
-                byte[] copy = BackupBoot(volume);
-                if (copy != null) { boot = copy; scan.Everything = true; log("Début du disque abîmé : copie de secours utilisée."); }
-            }
-            try
-            {
-                if (NtfsScanner.Detect(boot)) new NtfsScanner(volume, boot).Scan(scan, progress, token);
-                else if (FatScanner.Detect(boot)) new FatScanner(volume, boot).Scan(scan, progress, token);
-                else log("Système de fichiers illisible ou inconnu : seule la recherche approfondie est possible.");
-            }
-            catch (InvalidOperationException ex)
-            {
-                scan.Layout = null; scan.Files.Clear();
-                log(ex.Message);
+                // une ancienne copie, d'un formatage précédent, peut subsister : garder celle qui donne le plus de fichiers
+                scan = null;
+                foreach (byte[] copy in BackupBoots(volume))
+                {
+                    var attempt = ReadTables(volume, copy, true, progress, token, _ => { });
+                    if (attempt.Layout != null && (scan == null || attempt.Files.Count > scan.Files.Count)) scan = attempt;
+                }
+                if (scan != null) log("Début du disque abîmé : copie de secours utilisée.");
+                else
+                {
+                    scan = new RecoveryScan { Everything = everything };
+                    log("Système de fichiers illisible ou inconnu : seule la recherche approfondie est possible.");
+                }
             }
             if (scan.Layout != null) log($"{scan.FileSystem} : {scan.Files.Count} fichier(s) {(scan.Everything ? "" : "supprimé(s) ")}retrouvé(s), {scan.LostCount} déjà écrasé(s).");
             if (deep && !scan.Cancelled)
@@ -63,17 +64,33 @@ namespace MareyaUSBFix.Core.Recovery
         /// Une clé que Windows veut « formater » a souvent seulement son premier secteur abîmé. Chaque format en garde
         /// une copie : dernier secteur (NTFS), secteur 6 (FAT32), secteur 12 (exFAT).
         /// </summary>
-        private static byte[] BackupBoot(IVolumeReader volume)
+        private static IEnumerable<byte[]> BackupBoots(IVolumeReader volume)
         {
             foreach (int sector in new[] { 512, 4096 })
-                foreach (long at in new[] { volume.Length - sector, 6L * sector, 12L * sector })
+                foreach (long at in new[] { 6L * sector, 12L * sector, volume.Length - sector })
                 {
                     if (at <= 0 || at + sector > volume.Length) continue;
                     var copy = new byte[4096];
                     volume.Read(at, copy, 0, sector);
-                    if (Known(copy)) return copy;
+                    if (Known(copy)) yield return copy;
                 }
-            return null;
+        }
+
+        /// <summary>Lit les tables du système de fichiers. Layout reste null si elles sont inutilisables.</summary>
+        private static RecoveryScan ReadTables(IVolumeReader volume, byte[] boot, bool everything, IProgress<RecoveryProgress> progress, CancellationToken token, Action<string> log)
+        {
+            var scan = new RecoveryScan { Everything = everything };
+            try
+            {
+                if (NtfsScanner.Detect(boot)) new NtfsScanner(volume, boot).Scan(scan, progress, token);
+                else new FatScanner(volume, boot).Scan(scan, progress, token);
+            }
+            catch (InvalidOperationException ex)
+            {
+                scan.Layout = null; scan.Files.Clear(); scan.LostCount = 0;
+                log(ex.Message);
+            }
+            return scan;
         }
 
         public static RecoveryResult Save(IVolumeReader volume, IEnumerable<RecoverableFile> files, string folder, IProgress<RecoveryProgress> progress,

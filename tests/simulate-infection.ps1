@@ -538,11 +538,16 @@ public static class Damage {
   [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern SafeFileHandle CreateFile(string n, uint a, uint s, IntPtr p, uint c, uint f, IntPtr t);
   [DllImport("kernel32.dll", SetLastError=true)] static extern bool DeviceIoControl(SafeFileHandle h, uint code, IntPtr i, int il, IntPtr o, int ol, out int r, IntPtr ov);
   [DllImport("kernel32.dll", SetLastError=true)] static extern bool WriteFile(SafeFileHandle h, byte[] b, int n, out int w, IntPtr ov);
-  public static void Start(string volume, int bytes) {
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetFilePointerEx(SafeFileHandle h, long d, IntPtr p, uint m);
+  public static void Start(string volume, int bytes, long last) {
     using (var h = CreateFile(volume, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) {
       if (h.IsInvalid) throw new Win32Exception(); int r;
       if (!DeviceIoControl(h, 0x90018, IntPtr.Zero, 0, IntPtr.Zero, 0, out r, IntPtr.Zero)) throw new Win32Exception();  // verrouiller
       if (!WriteFile(h, new byte[bytes], bytes, out r, IntPtr.Zero)) throw new Win32Exception();
+      if (last > 0) {  // NTFS : Windows se répare seul avec la copie du dernier secteur, l'effacer aussi
+        DeviceIoControl(h, 0x90083, IntPtr.Zero, 0, IntPtr.Zero, 0, out r, IntPtr.Zero);
+        if (!SetFilePointerEx(h, last, IntPtr.Zero, 0) || !WriteFile(h, new byte[512], 512, out r, IntPtr.Zero)) throw new Win32Exception();
+      }
       if (!DeviceIoControl(h, 0x90020, IntPtr.Zero, 0, IntPtr.Zero, 0, out r, IntPtr.Zero)) throw new Win32Exception();  // démonter
     }
   }
@@ -551,10 +556,15 @@ public static class Damage {
 foreach ($fs in "ntfs", "exfat", "fat32") {
     PutFiles $fs
     $bytes = if ($fs -eq "fat32") { 512 } elseif ($fs -eq "exfat") { 6144 } else { 8192 }
-    try { [Damage]::Start("\\.\V:", $bytes) } catch { Write-Host "    $_" }
+    try { [Damage]::Start("\\.\V:", $bytes, $(if ($fs -eq "ntfs") { (Get-Partition -DriveLetter V).Size - 512 } else { 0 })) } catch { Write-Host "    $_" }
     Check (-not (Test-Path "V:\garder.txt") -and -not ([IO.DriveInfo]"V").IsReady) "[illisible $fs] (préparation) Windows ne sait plus lire la clé"
     $dl = "$bl.drives"; $p = Start-Process $Exe -ArgumentList "/drives", "/log", "`"$dl`"" -Wait -PassThru
     Check (Select-String -Path $dl -Pattern '^V: .*ILLISIBLE' -Quiet) "[illisible $fs] la clé est quand même proposée"
+    if ($fs -eq "ntfs") {
+        $got = Recover "illisible-$fs" @("/deep")
+        foreach ($n in "photo1.jpg", "photo2.jpg", "photo3.jpg", "dossier.zip") { Check ($got.ContainsKey($wanted[$n])) "[illisible ntfs] $n retrouvé par son contenu" }
+        continue
+    }
     $got = Recover "illisible-$fs" @()
     Check (@($wanted.Keys | Where-Object { $got[$wanted[$_]] -eq "Vacances à Boké\Jour 1\$_" }).Count -eq $wanted.Count) "[illisible $fs] tous les fichiers retrouvés, avec leur nom et leur dossier"
 }

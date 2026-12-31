@@ -15,7 +15,7 @@ namespace MareyaUSBFix.Core.Recovery
         private const int Root = 5;
         private readonly IVolumeReader _v;
         private readonly int _sector, _cluster, _record;
-        private readonly long _clusters, _mftStart;
+        private readonly long _clusters, _mftStart, _mirrorStart;
         private List<Extent> _mft;
 
         private sealed class Folder { public string Name; public long Parent; public int ParentSeq; public int Seq; public bool Deleted; }
@@ -45,6 +45,7 @@ namespace MareyaUSBFix.Core.Recovery
                 throw new InvalidOperationException("Système de fichiers NTFS endommagé.");
             _clusters = sectors * _sector / _cluster;
             _mftStart = Bin.I64(boot, 0x30) * _cluster;
+            _mirrorStart = Bin.I64(boot, 0x38) * _cluster;
         }
 
         public void Scan(RecoveryScan scan, IProgress<RecoveryProgress> progress, CancellationToken token)
@@ -247,7 +248,9 @@ namespace MareyaUSBFix.Core.Recovery
         {
             var b = new byte[_record];
             _v.Read(_mftStart, b, 0, _record);
-            var r = Parse(b, 0, 0) ?? throw new InvalidOperationException("Table des fichiers (MFT) illisible : utilisez la recherche approfondie.");
+            var r = Parse(b, 0, 0);
+            if (r == null) { _v.Read(_mirrorStart, b, 0, _record); r = Parse(b, 0, 0); } // copie de secours de NTFS
+            if (r == null) throw new InvalidOperationException("Table des fichiers (MFT) illisible : utilisez la recherche approfondie.");
             _mft = r.Runs.OrderBy(x => x.Key).SelectMany(x => x.Value).ToList();
             byte[] list = r.AttributeList;
             if (list == null && r.AttributeListRuns != null)
