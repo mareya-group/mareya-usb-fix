@@ -94,6 +94,7 @@ namespace MareyaUSBFix.UI
             var chosen = Chosen(); long need = chosen.Sum(s => s.Bytes);
             Status.Text = _sources.Any(s => s.Files < 0) ? "Calcul de la taille des dossiers…" : chosen.Count == 0 ? "" : $"{Size(need)} à copier.";
             if (_drive == null) Banner.Set(BannerKind.Info, "Choisissez le disque qui recevra la sauvegarde", "Branchez un disque externe ou une grande clé.");
+            else if (_drive.Unreadable) Banner.Set(BannerKind.Warning, $"{_drive.Letter} est illisible", "Il ne peut pas recevoir la sauvegarde. Pour sauver SES fichiers, utilisez la page « Récupération ».");
             else if (_drive.IsSystem) Banner.Set(BannerKind.Neutral, $"Destination : {_drive.Letter}, le disque de Windows", "Utile seulement pour sauver les fichiers d'un autre disque. Sinon, choisissez un disque externe.");
             else if (need > _drive.Free) Banner.Set(BannerKind.Warning, $"Pas assez de place sur {_drive.Letter} « {_drive.Name} »", $"Il faut {Size(need)}, il reste {Size(_drive.Free)}. Décochez des dossiers ou changez de disque.");
             else Banner.Set(BannerKind.Info, $"Destination : {_drive.Letter} « {_drive.Name} » ({Size(_drive.Free)} libres)", "Chaque fichier copié est relu et comparé à l'original. Les originaux ne sont pas touchés.");
@@ -102,7 +103,7 @@ namespace MareyaUSBFix.UI
         protected override void UpdateButtons()
         {
             var chosen = Chosen();
-            _run.Enabled = !Busy && _drive != null && chosen.Count > 0 && !_sources.Any(s => s.Files < 0) && chosen.Sum(s => s.Bytes) < _drive.Free;
+            _run.Enabled = !Busy && _drive != null && !_drive.Unreadable && chosen.Count > 0 && !_sources.Any(s => s.Files < 0) && chosen.Sum(s => s.Bytes) < _drive.Free;
             _add.Enabled = !Busy;
             if (Busy) _open.Visible = false;
         }

@@ -156,6 +156,13 @@ sur le disque jusqu'à ce qu'un autre prenne sa place.
 3. Cochez les fichiers, puis **Récupérer** vers un **autre** disque. Le logiciel refuse d'enregistrer
    sur le disque analysé, qui est seulement lu.
 
+**Clé « Vous devez formater le disque »** : ne la formatez pas. Elle apparaît dans la liste avec la mention
+« Illisible ». **Rechercher** relève alors tous ses fichiers, avec leurs noms si la table est encore lisible.
+
+**Peu importe où la clé a été vidée ou formatée** : les traces sont sur la clé, pas dans l'ordinateur. Vous
+pouvez donc récupérer ici une clé ou un disque venant d'un autre PC. Un formatage **complet** (non « rapide »)
+efface tout. Un téléphone branché par câble n'est pas pris en charge ; sa carte mémoire, dans un lecteur, oui.
+
 | Étiquette | Sens |
 | --- | --- |
 | Bon | l'emplacement du fichier n'a pas été réutilisé |

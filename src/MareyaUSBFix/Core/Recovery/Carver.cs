@@ -23,6 +23,8 @@ namespace MareyaUSBFix.Core.Recovery
         public void Scan(RecoveryScan scan, IProgress<RecoveryProgress> progress, CancellationToken token)
         {
             var layout = scan.Layout;
+            // volume illisible : même les blocs marqués « occupés » sont à fouiller
+            bool Skip(long offset) => layout != null && !scan.Everything && layout.IsAllocated((offset - layout.DataOffset) / layout.ClusterSize);
             int step = layout?.ClusterSize ?? 512;
             long at = layout?.DataOffset ?? 0, end = layout == null ? _v.Length : Math.Min(_v.Length, layout.DataOffset + layout.ClusterCount * step);
             // déjà retrouvés avec leur vrai nom : inutile de les proposer deux fois
@@ -33,14 +35,14 @@ namespace MareyaUSBFix.Core.Recovery
             while (at < end)
             {
                 if (token.IsCancellationRequested) { scan.Cancelled = true; return; }
-                if (layout != null && layout.IsAllocated((at - layout.DataOffset) / step)) { at += step; continue; }
+                if (Skip(at)) { at += step; continue; }
                 int n = _v.Read(at, block, 0, (int)Math.Min(block.Length, end - at));
                 if (n <= 0) break;
                 long next = at + n;
                 for (int i = 0; i + 16 <= n; i += step)
                 {
                     long pos = at + i;
-                    if (layout != null && layout.IsAllocated((pos - layout.DataOffset) / step)) continue;
+                    if (Skip(pos)) continue;
                     long size = Identify(block, i, pos, Math.Min(end, _v.Length), out string ext);
                     if (size <= 0) continue;
                     if (!known.Contains(pos))
@@ -49,7 +51,7 @@ namespace MareyaUSBFix.Core.Recovery
                         counters.TryGetValue(group, out int c); counters[group] = ++c;
                         var f = new RecoverableFile { Carved = true, Folder = "Retrouvés par contenu\\" + group, Name = $"{group.TrimEnd('s')} {c:0000}{ext}", Size = size };
                         f.Extents.Add(new Extent(pos, (size + step - 1) / step * step));
-                        f.State = layout?.Evaluate(f.Extents) ?? RecoveryState.Good;
+                        f.State = layout == null || scan.Everything ? RecoveryState.Good : layout.Evaluate(f.Extents);
                         scan.Files.Add(f);
                     }
                     long after = pos + (size + step - 1) / step * step; // reprendre après ce fichier

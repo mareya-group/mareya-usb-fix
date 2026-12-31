@@ -2,6 +2,11 @@
 
 Supprime le virus « raccourci » des clés USB et disques durs, et récupère vos fichiers cachés.
 
+### 1.14
+
+- **Récupération d'une clé illisible** (« Vous devez formater le disque ») : elle apparaît maintenant dans la liste, et tous ses
+  fichiers sont relevés, avec leurs noms quand la table est encore lisible.
+
 ### 1.13.1
 
 - Affichage : plus de traits noirs au bord des cadres, liste de la Récupération entièrement visible, icône du disque de Windows.

@@ -80,6 +80,8 @@ namespace MareyaUSBFix.Core.Recovery
         /// <summary>Fichiers dont il ne reste que le nom : contenu déjà réutilisé.</summary>
         public int LostCount { get; set; }
         public bool Cancelled { get; set; }
+        /// <summary>Volume que Windows ne sait plus lire : on relève TOUS les fichiers, pas seulement les supprimés.</summary>
+        public bool Everything { get; set; }
         public string FileSystem => Layout?.FileSystem;
     }
 

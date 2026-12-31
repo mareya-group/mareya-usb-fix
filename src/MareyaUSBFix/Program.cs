@@ -14,7 +14,7 @@ namespace MareyaUSBFix
         [DllImport("kernel32.dll")]
         private static extern bool AttachConsole(int processId);
 
-        private static readonly string[] ToolCommands = { "/recover", "/backup", "/cleanup", "/cleanup-run", "/startup", "/startup-off", "/startup-on", "/apply-update", "/parse-release", "/update-now", "/ui-test", "/quarantine-delete", "/win11" };
+        private static readonly string[] ToolCommands = { "/recover", "/backup", "/cleanup", "/cleanup-run", "/startup", "/startup-off", "/startup-on", "/apply-update", "/parse-release", "/update-now", "/ui-test", "/quarantine-delete", "/win11", "/drives" };
 
         [STAThread]
         private static int Main(string[] args)
@@ -128,6 +128,9 @@ namespace MareyaUSBFix
                 case "/quarantine-delete":
                     foreach (var q in QuarantineStore.List(A(1))) { QuarantineStore.Delete(q); log("Supprimé : " + q.OriginalRelative); }
                     return QuarantineStore.List(A(1)).Count;
+                case "/drives":
+                    foreach (var drive in DriveInfo.GetDrives().Select(MainForm.ReadDrive).Where(x => x != null)) log($"{drive.Letter} {drive.Kind} « {drive.Name} » {drive.Total / 1e6:0} Mo{(drive.Unreadable ? " ILLISIBLE" : "")}");
+                    return 0;
                 case "/win11":
                     log(Windows11Support.Read()?.ToString() ?? "Windows Server : sans objet");
                     return 0;

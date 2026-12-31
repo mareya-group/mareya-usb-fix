@@ -89,22 +89,22 @@ namespace MareyaUSBFix.Core.Recovery
                         byte[] content = ReadFolder(c, deleted, it.Contiguous, it.Size);
                         if (content.Length > 0) (deleted ? dead : live).Enqueue(Tuple.Create(path, content, c));
                     }
-                    else if (deleted && it.Size > 0) Add(scan, it, current.Item1, current.Item3);
+                    else if ((deleted || scan.Everything) && it.Size > 0) Add(scan, it, current.Item1, current.Item3, !deleted);
                 }
                 if (++folders % 16 == 0) progress?.Report(new RecoveryProgress { Phase = "Lecture des dossiers", Found = scan.Files.Count });
             }
         }
 
-        private void Add(RecoveryScan scan, Item it, string folder, uint folderCluster)
+        private void Add(RecoveryScan scan, Item it, string folder, uint folderCluster, bool live)
         {
             var f = new RecoverableFile { Name = it.Name, Folder = folder, Size = it.Size, Modified = it.Modified };
             long needed = (it.Size + _cluster - 1) / _cluster;
             uint start = it.Cluster;
-            if (!_ex && !_fat16) start = FindStart(it, folderCluster, needed, out bool guessed, f) ;
+            if (!_ex && !_fat16 && !live) start = FindStart(it, folderCluster, needed, out bool guessed, f) ;
             if (start < 2 || start - 2 + needed > _clusters) { scan.LostCount++; return; }
 
             // exFAT garde souvent le chaînage après suppression ; sinon le fichier est supposé d'un seul tenant
-            var chain = _ex && !it.Contiguous ? Chain(start, needed) : null;
+            var chain = (_ex || live) && !it.Contiguous ? Chain(start, needed) : null;
             if (chain != null && chain.Count == needed)
             {
                 foreach (uint c in chain)
@@ -116,7 +116,7 @@ namespace MareyaUSBFix.Core.Recovery
                 }
             }
             else f.Extents.Add(new Extent(Offset(start), needed * _cluster));
-            f.State = IsFree(start) ? _layout.Evaluate(f.Extents) : RecoveryState.Lost;
+            f.State = live ? RecoveryState.Good : IsFree(start) ? _layout.Evaluate(f.Extents) : RecoveryState.Lost;
             if (f.State == RecoveryState.Lost) scan.LostCount++; else scan.Files.Add(f);
         }
 

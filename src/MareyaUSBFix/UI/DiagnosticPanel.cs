@@ -115,7 +115,8 @@ namespace MareyaUSBFix.UI
                 _banner.Set(BannerKind.Info, "Choisissez un disque ci-dessus.", "");
             else
                 _banner.Set(BannerKind.Info, $"Disque {_drive.Letter} « {_drive.Name} » sélectionné.",
-                    _drive.IsSystem ? "Disque de Windows : la santé peut être vérifiée ; les tests d'écriture ne sont pas proposés."
+                    _drive.Unreadable ? "Windows ne peut pas le lire : la santé peut être vérifiée. Récupérez les fichiers avant de le formater."
+                                    : _drive.IsSystem ? "Disque de Windows : la santé peut être vérifiée ; les tests d'écriture ne sont pas proposés."
                                     : "Lancez un diagnostic : santé (instantané), test rapide d'authenticité (quelques minutes) ou test complet (plusieurs heures).");
         }
 
@@ -214,7 +215,7 @@ namespace MareyaUSBFix.UI
         private async Task CapacityAsync(CapacityTestMode mode)
         {
             var d = _drive;
-            if (d == null || d.IsSystem || Busy) return;
+            if (d == null || d.IsSystem || d.Unreadable || Busy) return;
             long free = 0, used = 0;
             try { var info = new DriveInfo(d.Root); free = info.AvailableFreeSpace; used = info.TotalSize - info.TotalFreeSpace; }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
@@ -412,7 +413,7 @@ namespace MareyaUSBFix.UI
         private void UpdateButtons()
         {
             bool has = _drive != null;
-            bool writable = has && !_drive.IsSystem;
+            bool writable = has && !_drive.IsSystem && !_drive.Unreadable;
             _health.Enabled = has && !Busy;
             _speed.Enabled = writable && !Busy;
             _full.Enabled = writable && !Busy;

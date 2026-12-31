@@ -531,6 +531,34 @@ Check ((Get-Item "$copy\photo1.jpg").LastWriteTime -eq [datetime]"2020-05-06 07:
 Check (-not (Test-Path "$copy\lien")) "sauvegarde : les liens ne sont pas suivis"
 Check (Select-String -Path "$($dst[0].FullName)\Rapport de sauvegarde.txt" -Pattern 'ouvert.txt' -Quiet) "sauvegarde : le rapport nomme le fichier non copié"
 
+Write-Host "== Clé illisible (« Vous devez formater le disque »)"
+Add-Type @"
+using System; using System.ComponentModel; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
+public static class Damage {
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern SafeFileHandle CreateFile(string n, uint a, uint s, IntPtr p, uint c, uint f, IntPtr t);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool DeviceIoControl(SafeFileHandle h, uint code, IntPtr i, int il, IntPtr o, int ol, out int r, IntPtr ov);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool WriteFile(SafeFileHandle h, byte[] b, int n, out int w, IntPtr ov);
+  public static void Start(string volume, int bytes) {
+    using (var h = CreateFile(volume, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) {
+      if (h.IsInvalid) throw new Win32Exception(); int r;
+      if (!DeviceIoControl(h, 0x90018, IntPtr.Zero, 0, IntPtr.Zero, 0, out r, IntPtr.Zero)) throw new Win32Exception();  // verrouiller
+      if (!WriteFile(h, new byte[bytes], bytes, out r, IntPtr.Zero)) throw new Win32Exception();
+      if (!DeviceIoControl(h, 0x90020, IntPtr.Zero, 0, IntPtr.Zero, 0, out r, IntPtr.Zero)) throw new Win32Exception();  // démonter
+    }
+  }
+}
+"@
+foreach ($fs in "ntfs", "exfat", "fat32") {
+    PutFiles $fs
+    $bytes = if ($fs -eq "fat32") { 512 } elseif ($fs -eq "exfat") { 6144 } else { 8192 }
+    try { [Damage]::Start("\\.\V:", $bytes) } catch { Write-Host "    $_" }
+    Check (-not (Test-Path "V:\garder.txt") -and -not ([IO.DriveInfo]"V").IsReady) "[illisible $fs] (préparation) Windows ne sait plus lire la clé"
+    $dl = "$bl.drives"; $p = Start-Process $Exe -ArgumentList "/drives", "/log", "`"$dl`"" -Wait -PassThru
+    Check (Select-String -Path $dl -Pattern '^V: .*ILLISIBLE' -Quiet) "[illisible $fs] la clé est quand même proposée"
+    $got = Recover "illisible-$fs" @()
+    Check (@($wanted.Keys | Where-Object { $got[$wanted[$_]] -eq "Vacances à Boké\Jour 1\$_" }).Count -eq $wanted.Count) "[illisible $fs] tous les fichiers retrouvés, avec leur nom et leur dossier"
+}
+
 @"
 select vdisk file="$vhd"
 detach vdisk

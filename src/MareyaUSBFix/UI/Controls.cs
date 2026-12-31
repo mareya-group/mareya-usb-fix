@@ -301,6 +301,8 @@ namespace MareyaUSBFix.UI
         public long Free;
         public bool IsRemovable;
         public bool IsSystem;
+        /// <summary>Windows ne sait plus le lire (« Vous devez formater le disque ») : seule la récupération a un sens.</summary>
+        public bool Unreadable;
         public string Letter => Root?.TrimEnd('\\');
     }
 
@@ -366,8 +368,8 @@ namespace MareyaUSBFix.UI
                 using (var path = Theme.Rounded(fill, 3))
                 using (var b = new SolidBrush(used > 0.9f ? Theme.Danger : Theme.Primary)) g.FillPath(b, path);
             }
-            TextRenderer.DrawText(g, $"{Drive.Free / 1e9:0.#} Go libres sur {Drive.Total / 1e9:0.#} Go", Theme.Small,
-                new Rectangle(x, 62, w, 18), Theme.Muted, TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(g, Drive.Unreadable ? $"Illisible · {Drive.Total / 1e9:0.#} Go" : $"{Drive.Free / 1e9:0.#} Go libres sur {Drive.Total / 1e9:0.#} Go", Theme.Small,
+                new Rectangle(x, 62, w, 18), Drive.Unreadable ? Theme.Danger : Theme.Muted, TextFormatFlags.EndEllipsis);
         }
     }
 

@@ -297,11 +297,12 @@ namespace MareyaUSBFix.UI
         }
 
         /// <summary>null si le lecteur n'est pas utilisable (vide, CD, réseau, illisible).</summary>
-        private static DriveEntry ReadDrive(DriveInfo d)
+        internal static DriveEntry ReadDrive(DriveInfo d)
         {
             try
             {
-                if (!d.IsReady || (d.DriveType != DriveType.Removable && d.DriveType != DriveType.Fixed)) return null;
+                if (d.DriveType != DriveType.Removable && d.DriveType != DriveType.Fixed) return null;
+                if (!d.IsReady) return ReadUnreadable(d);
                 bool sys = DriveScanner.IsSystemDrive(d.RootDirectory.FullName);
                 bool removable = d.DriveType == DriveType.Removable;
                 string kind = sys ? "Disque de Windows"
@@ -318,6 +319,27 @@ namespace MareyaUSBFix.UI
                 };
             }
             catch { return null; /* lecteur indisponible */ }
+        }
+
+        /// <summary>Disque présent mais illisible pour Windows ; null pour un lecteur de cartes vide.</summary>
+        internal static DriveEntry ReadUnreadable(DriveInfo d)
+        {
+            string root = d.RootDirectory.FullName;
+            bool locked; long size;
+            try
+            {
+                using (var v = new Core.Recovery.RawVolume(root))
+                {
+                    var head = new byte[512];
+                    v.Read(0, head, 0, head.Length);
+                    locked = System.Text.Encoding.ASCII.GetString(head, 3, 8) == "-FVE-FS-";
+                    size = v.Length;
+                }
+            }
+            catch (IOException) { return null; }
+            bool removable = d.DriveType == DriveType.Removable;
+            return new DriveEntry { Root = root, Name = locked ? "Verrouillé (BitLocker)" : "Illisible", Kind = DiskHealth.DescribeKind(root, removable) ?? (removable ? "Clé USB / carte mémoire" : "Disque dur"),
+                Total = size, Free = 0, IsRemovable = removable, Unreadable = true };
         }
 
         private void ShowTiles(IEnumerable<DriveEntry> found)
@@ -343,7 +365,7 @@ namespace MareyaUSBFix.UI
             var keep = arrived ?? drives.FirstOrDefault(d => string.Equals(d.Root, previous, StringComparison.OrdinalIgnoreCase))
                        ?? drives.FirstOrDefault(d => d.IsRemovable) ?? drives.FirstOrDefault(d => !d.IsSystem) ?? drives.FirstOrDefault();
             SelectDrive(keep?.Root, force: true);
-            if (arrived != null && _page == RepairIndex) _ = _repair.ScanAsync();
+            if (arrived != null && _page == RepairIndex && !arrived.Unreadable) _ = _repair.ScanAsync();
         }
 
         private void SelectDrive(string root, bool force = false)

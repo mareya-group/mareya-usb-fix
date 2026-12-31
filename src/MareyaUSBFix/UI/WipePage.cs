@@ -87,7 +87,7 @@ namespace MareyaUSBFix.UI
 
         private void UpdateView()
         {
-            string refusal = _drive == null ? null : SecureWipe.Refusal(_drive.Root);
+            string refusal = _drive == null ? null : _drive.Unreadable ? "Windows ne peut pas le lire. Récupérez les fichiers si besoin, formatez-le dans l'Explorateur, puis revenez l'effacer." : SecureWipe.Refusal(_drive.Root);
             _wipe.Enabled = !Busy && _drive != null && refusal == null;
             _verify.Enabled = !Busy;
             if (Busy) return;

@@ -95,6 +95,8 @@ namespace MareyaUSBFix.UI
             _log.Clear();
             if (drive == null)
                 _banner.Set(BannerKind.Info, "Aucun disque sélectionné.", "Branchez une clé USB ou un disque externe.");
+            else if (drive.Unreadable)
+                _banner.Set(BannerKind.Warning, $"Windows ne peut pas lire {drive.Letter}.", "Ne le formatez pas : récupérez d'abord les fichiers avec la page « Récupération ».");
             else if (drive.IsSystem)
                 _banner.Set(BannerKind.Neutral, $"{drive.Letter} est le disque de Windows.",
                     "La réparation concerne les clés et disques externes. Choisissez une autre tuile, ou utilisez l'onglet Diagnostic.");
@@ -118,7 +120,7 @@ namespace MareyaUSBFix.UI
         public async Task ScanAsync()
         {
             var d = _drive;
-            if (d == null || d.IsSystem || Busy) return;
+            if (d == null || d.IsSystem || d.Unreadable || Busy) return;
             SetBusy(true);
             _banner.Set(BannerKind.Info, $"Analyse de {d.Letter} en cours…", "Recherche des raccourcis piégés, scripts cachés et traces du virus.");
             _findings = new List<Finding>();
@@ -216,7 +218,7 @@ namespace MareyaUSBFix.UI
         private void Vaccinate()
         {
             var d = _drive;
-            if (d == null || d.IsSystem) return;
+            if (d == null || d.IsSystem || d.Unreadable) return;
             try
             {
                 Vaccine.Apply(d.Root);
@@ -303,7 +305,7 @@ namespace MareyaUSBFix.UI
 
         private void UpdateButtons()
         {
-            bool usable = _drive != null && !_drive.IsSystem && !Busy;
+            bool usable = _drive != null && !_drive.IsSystem && !_drive.Unreadable && !Busy;
             _scan.Enabled = usable;
             _vaccinate.Enabled = usable;
             _includeSystem.Enabled = !Busy;

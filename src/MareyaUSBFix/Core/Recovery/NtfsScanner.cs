@@ -77,13 +77,13 @@ namespace MareyaUSBFix.Core.Recovery
                     if (r == null) continue;
                     if (r.Base != 0)
                     {
-                        if (r.InUse || r.Runs.Count == 0) continue;
+                        if (r.InUse && !scan.Everything || r.Runs.Count == 0) continue;
                         if (!extra.TryGetValue(r.Base, out var l)) extra[r.Base] = l = new List<Record>();
                         l.Add(r);
                     }
                     else if (r.Name == null) continue;
                     else if (r.IsFolder) folders[r.Number] = new Folder { Name = r.Name, Parent = r.Parent, ParentSeq = r.ParentSeq, Seq = r.Seq, Deleted = !r.InUse };
-                    else if (!r.InUse) deleted.Add(r);
+                    else if (!r.InUse || scan.Everything && r.Number >= 24) deleted.Add(r); // 0 à 23 : fichiers internes de NTFS
                 }
                 done += n;
                 progress?.Report(new RecoveryProgress { Phase = "Lecture de la table des fichiers", Done = done, Total = total, Found = deleted.Count });
@@ -107,13 +107,14 @@ namespace MareyaUSBFix.Core.Recovery
                     f.Name = original.Substring(cut + 1); f.Folder = cut > 0 ? original.Substring(0, cut) : "";
                 }
                 else f.Folder = PathOf(r.Parent, r.ParentSeq, folders, bin, 0);
+                if (r.InUse && (f.Folder.StartsWith("$Extend") || f.Folder.StartsWith("System Volume Information"))) continue;
 
                 if (r.Resident == null)
                 {
                     long have = 0;
                     foreach (var run in r.Runs.OrderBy(x => x.Key).SelectMany(x => x.Value)) { f.Extents.Add(run); have += run.Length; }
                     bool unreadable = (r.Flags & 0x4001) != 0; // compressé ou chiffré par Windows
-                    f.State = r.Size < 0 || have == 0 || unreadable ? RecoveryState.Lost : layout.Evaluate(f.Extents);
+                    f.State = r.Size < 0 || have == 0 || unreadable ? RecoveryState.Lost : r.InUse ? RecoveryState.Good : layout.Evaluate(f.Extents);
                     if (f.State == RecoveryState.Good && have < r.Size) f.State = RecoveryState.Partial;
                 }
                 if (f.State == RecoveryState.Lost) scan.LostCount++; else scan.Files.Add(f);

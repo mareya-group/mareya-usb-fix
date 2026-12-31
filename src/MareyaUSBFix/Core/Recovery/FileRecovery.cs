@@ -25,12 +25,17 @@ namespace MareyaUSBFix.Core.Recovery
     /// </summary>
     public static class FileRecovery
     {
-        public static RecoveryScan Scan(IVolumeReader volume, bool deep, IProgress<RecoveryProgress> progress, CancellationToken token, Action<string> log = null)
+        public static RecoveryScan Scan(IVolumeReader volume, bool deep, IProgress<RecoveryProgress> progress, CancellationToken token, Action<string> log = null, bool everything = false)
         {
             log = log ?? (_ => { });
-            var scan = new RecoveryScan();
+            var scan = new RecoveryScan { Everything = everything };
             var boot = new byte[4096];
             volume.Read(0, boot, 0, boot.Length);
+            if (!Known(boot))
+            {
+                byte[] copy = BackupBoot(volume);
+                if (copy != null) { boot = copy; scan.Everything = true; log("Début du disque abîmé : copie de secours utilisée."); }
+            }
             try
             {
                 if (NtfsScanner.Detect(boot)) new NtfsScanner(volume, boot).Scan(scan, progress, token);
@@ -42,7 +47,7 @@ namespace MareyaUSBFix.Core.Recovery
                 scan.Layout = null; scan.Files.Clear();
                 log(ex.Message);
             }
-            if (scan.Layout != null) log($"{scan.FileSystem} : {scan.Files.Count} fichier(s) supprimé(s) retrouvé(s), {scan.LostCount} déjà écrasé(s).");
+            if (scan.Layout != null) log($"{scan.FileSystem} : {scan.Files.Count} fichier(s) {(scan.Everything ? "" : "supprimé(s) ")}retrouvé(s), {scan.LostCount} déjà écrasé(s).");
             if (deep && !scan.Cancelled)
             {
                 int before = scan.Files.Count;
@@ -50,6 +55,25 @@ namespace MareyaUSBFix.Core.Recovery
                 log($"Recherche approfondie : {scan.Files.Count - before} fichier(s) de plus, reconnus à leur contenu.");
             }
             return scan;
+        }
+
+        private static bool Known(byte[] boot) => NtfsScanner.Detect(boot) || FatScanner.Detect(boot);
+
+        /// <summary>
+        /// Une clé que Windows veut « formater » a souvent seulement son premier secteur abîmé. Chaque format en garde
+        /// une copie : dernier secteur (NTFS), secteur 6 (FAT32), secteur 12 (exFAT).
+        /// </summary>
+        private static byte[] BackupBoot(IVolumeReader volume)
+        {
+            foreach (int sector in new[] { 512, 4096 })
+                foreach (long at in new[] { volume.Length - sector, 6L * sector, 12L * sector })
+                {
+                    if (at <= 0 || at + sector > volume.Length) continue;
+                    var copy = new byte[4096];
+                    volume.Read(at, copy, 0, sector);
+                    if (Known(copy)) return copy;
+                }
+            return null;
         }
 
         public static RecoveryResult Save(IVolumeReader volume, IEnumerable<RecoverableFile> files, string folder, IProgress<RecoveryProgress> progress,

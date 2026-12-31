@@ -69,6 +69,9 @@ namespace MareyaUSBFix.UI
             Status.Text = "";
             ShowFiles();
             if (_drive == null) Banner.Set(BannerKind.Info, "Choisissez la clé ou le disque où étaient les fichiers", "Le disque est seulement lu : rien n'y est écrit.");
+            else if (_drive.Unreadable) Banner.Set(BannerKind.Warning, $"{_drive.Letter} : Windows ne peut plus lire ce disque", _drive.Name.StartsWith("Verrouillé")
+                ? "Il est protégé par BitLocker : déverrouillez-le d'abord dans l'Explorateur avec son mot de passe."
+                : "Ne le formatez pas. « Rechercher » relève tous ses fichiers ; sinon, la « Recherche approfondie » les reconnaît à leur contenu.");
             else if (_drive.IsSystem) Banner.Set(BannerKind.Warning, $"Rechercher sur {_drive.Letter} (disque de Windows)",
                 "Windows y écrit sans cesse : les chances baissent chaque minute. L'idéal : éteindre le PC et brancher son disque sur un autre.");
             else Banner.Set(BannerKind.Info, $"Rechercher les fichiers supprimés de {_drive.Letter} « {_drive.Name} »",
@@ -132,7 +135,7 @@ namespace MareyaUSBFix.UI
                 {
                     using (var v = new RawVolume(d.Root))
                     {
-                        var s = FileRecovery.Scan(v, deep, progress, token);
+                        var s = FileRecovery.Scan(v, deep, progress, token, everything: d.Unreadable);
                         if (v.BadReads > 0) note = $"{v.BadReads} zone(s) illisible(s) : ce disque s'abîme, récupérez l'essentiel en premier.";
                         return s;
                     }
